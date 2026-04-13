@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import BaronsHeader from './BaronsHeader'
 import { supabase } from '../lib/supabase'
 
 const COUNTRY_HE = {'UK':'בריטניה','Germany':'גרמניה','Netherlands':'הולנד','Spain':'ספרד','France':'צרפת','Italy':'איטליה','Hungary':'הונגריה','Czech':'צ׳כיה','Austria':'אוסטריה','Belgium':'בלגיה','Switzerland':'שווייץ','Poland':'פולין','Ukraine':'אוקראינה','Romania':'רומניה','Cyprus':'קפריסין','Jordan':'ירדן','Portugal':'פורטוגל','Greece':'יוון','Thailand':'תאילנד','Australia':'אוסטרליה','New Zealand':'ניו זילנד','Canada':'קנדה','New York':'ניו יורק','California':'קליפורניה','Oregon':'אורגון','Nevada':'נבדה','Florida':'פלורידה','Massachusetts':'מסצ׳וסטס','Illinois':'אילינוי','Washington':'וושינגטון','Texas':'טקסס','Washington DC':'וושינגטון DC','Colorado':'קולורדו','Georgia':'ג׳ורג׳יה','Arizona':'אריזונה','Tennessee':'טנסי','North Carolina':'צפון קרוליינה','Minnesota':'מינסוטה','Michigan':'מישיגן','Pennsylvania':'פנסילבניה','Maryland':'מרילנד','Louisiana':'לואיזיאנה','Hawaii':'הוואי','Utah':'יוטה','Missouri':'מיזורי'}
@@ -133,16 +134,11 @@ export default function Search({session}){
 
   return(
     <div style={S.page}>
-      <header style={S.header}>
-        <nav style={{display:'flex',alignItems:'center',gap:'6px',fontSize:'13px',color:'#64748b'}}>
-          <button style={S.crumb} onClick={()=>navigate('/')}>BARONS</button>
-          <span style={{color:'#cbd5e1'}}>/</span>
-          <button style={S.crumb} onClick={()=>navigate('/travels')}>נסיעות</button>
-          <span style={{color:'#cbd5e1'}}>/</span>
-          <span style={{color:'#1e293b',fontWeight:600}}>חיפוש מתקדם</span>
-        </nav>
-        <button style={S.logoutBtn} onClick={async()=>{await supabase.auth.signOut();navigate('/')}}>יציאה</button>
-      </header>
+            <BaronsHeader
+        title="חיפוש נסיעות"
+        breadcrumbs={[{ label: 'נסיעות', path: '/travels' }, { label: 'חיפוש' }]}
+        actions={[{ label: 'PDF', onClick: () => exportPDF && exportPDF() }]}
+      />
 
       <main style={S.main}>
         <h1 style={{fontSize:'24px',fontWeight:800,color:'#1e293b',marginBottom:'20px'}}>חיפוש מתקדם</h1>
