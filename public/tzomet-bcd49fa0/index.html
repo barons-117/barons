@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="הצומת">
+<meta name="theme-color" content="#0f1b2d">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>צומת לוי אשכול · מצב התנועה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0f1b2d; --card: #17263c; --line: rgba(255,255,255,.12);
+  --text: #f2f5f9; --muted: #9fb0c6; --accent: #4f9dff; --warn: #f5b04a; --bad: #ff7a7a;
+}
+html, body { min-height: 100%; background: var(--bg); color: var(--text);
+  font-family: 'Open Sans', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+main { max-width: 440px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+h1 { font-size: 20px; font-weight: 700; }
+.sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.frame { margin-top: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  overflow: hidden; position: relative; aspect-ratio: 16 / 27; }
+.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.frame .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; color: var(--muted); font-size: 15px; line-height: 1.6; }
+.busy { position: absolute; inset: auto 0 0 0; padding: 10px 14px; background: rgba(15,27,45,.82);
+  font-size: 14px; display: none; align-items: center; gap: 10px; }
+.busy.on { display: flex; }
+.spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: sp 0.9s linear infinite; flex: none; }
+@keyframes sp { to { transform: rotate(360deg); } }
+.when { margin-top: 12px; font-size: 16px; font-weight: 600; }
+.when small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.when.old { color: var(--warn); }
+.msg { margin-top: 8px; font-size: 14px; color: var(--bad); min-height: 20px; }
+button { margin-top: 10px; width: 100%; padding: 14px; border: 0; border-radius: 12px; background: var(--accent);
+  color: #06111f; font: 700 16px 'Open Sans', system-ui, sans-serif; cursor: pointer; }
+button:disabled { background: #2a3b55; color: var(--muted); cursor: default; }
+.foot { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
+.off { display: none; margin-top: 40px; text-align: center; background: var(--card); border: 1px solid var(--line);
+  border-radius: 16px; padding: 32px 20px; }
+.off b { display: block; font-size: 18px; margin-bottom: 6px; }
+.off span { color: var(--muted); font-size: 14px; }
+body.disabled .live { display: none; }
+body.disabled .off { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <h1>צומת לוי אשכול</h1>
+  <div class="sub">תמונת מצב של התנועה</div>
+
+  <div class="off"><b>השירות הופסק על ידי ארז</b><span>אפשר לנסות שוב מאוחר יותר.</span></div>
+
+  <div class="live">
+    <div class="frame">
+      <img id="img" alt="תמונת מצב של הצומת" hidden>
+      <div class="empty" id="empty">טוען…</div>
+      <div class="busy" id="busy"><div class="spin"></div><span>מצלם תמונה חדשה, עד דקה…</span></div>
+    </div>
+    <div class="when" id="when">&nbsp;</div>
+    <div class="msg" id="msg"></div>
+    <button id="btn" disabled>רענן תמונה</button>
+    <div class="foot">אפשר לבקש תמונה חדשה פעם ב-5 דקות (משותף לכל המשתמשים).<br>המצלמה פועלת על סוללה, ולכן התמונה אינה שידור חי.</div>
+  </div>
+</main>
+<script>
+(function () {
+  var FN = 'https://cwewsfuswiiliritikvh.supabase.co/functions/v1/junction';
+  var K = 'bcd49fa0';
+  var $ = function (id) { return document.getElementById(id); };
+  var st = null, skew = 0, waitUntil = 0, timer = null, shown = '';
+
+  function now() { return Date.now() + skew; }
+
+  function ago(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 45) return 'לפני פחות מדקה';
+    var m = Math.round(s / 60);
+    if (m === 1) return 'לפני דקה';
+    if (m < 60) return 'לפני ' + m + ' דקות';
+    var h = Math.floor(m / 60);
+    if (h === 1) return 'לפני שעה';
+    if (h < 24) return 'לפני ' + h + ' שעות';
+    return 'לפני יותר מיממה';
+  }
+
+  function paint() {
+    if (!st) return;
+    document.body.classList.toggle('disabled', !st.enabled);
+    if (!st.enabled) return;
+
+    if (st.image && st.image !== shown) {
+      shown = st.image;
+      var im = $('img');
+      im.onload = function () { im.hidden = false; $('empty').hidden = true; };
+      im.src = st.image;
+    }
+    if (!st.image) { $('empty').hidden = false; $('empty').textContent = 'עדיין אין תמונה. לחצו על "רענן תמונה".'; }
+
+    var w = $('when');
+    if (st.taken_at) {
+      var t = new Date(st.taken_at), age = now() - t.getTime();
+      var hh = t.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' });
+      var dd = t.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' });
+      w.innerHTML = 'צולם ' + ago(age) + '<small>בשעה ' + hh + ' · ' + dd + '</small>';
+      w.classList.toggle('old', age > 15 * 60000);
+    } else { w.innerHTML = '&nbsp;'; }
+
+    $('busy').classList.toggle('on', !!st.pending);
+    if (st.failed) $('msg').textContent = 'לא התקבלה תמונה חדשה מהמצלמה. אפשר לנסות שוב בעוד כמה דקות.';
+    else if ($('msg').dataset.keep !== '1') $('msg').textContent = '';
+
+    var left = Math.ceil((waitUntil - Date.now()) / 1000), b = $('btn');
+    if (st.pending) { b.disabled = true; b.textContent = 'מצלם…'; }
+    else if (left > 0) {
+      b.disabled = true;
+      b.textContent = 'אפשר לרענן שוב בעוד ' + Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2);
+    } else { b.disabled = false; b.textContent = 'רענן תמונה'; }
+  }
+
+  function take(j) {
+    st = j;
+    if (j.now) skew = Date.parse(j.now) - Date.now();
+    waitUntil = Date.now() + (j.wait || 0) * 1000;
+    paint();
+  }
+
+  function poll() {
+    clearTimeout(timer);
+    fetch(FN + '?a=state&k=' + K, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.error) take(j); })
+      .catch(function () {})
+      .then(function () { timer = setTimeout(poll, st && st.pending ? 3000 : 30000); });
+  }
+
+  $('btn').addEventListener('click', function () {
+    var b = $('btn'), m = $('msg');
+    b.disabled = true; b.textContent = 'שולח בקשה…'; m.textContent = ''; m.dataset.keep = '';
+    fetch(FN + '?a=refresh&k=' + K, { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.error === 'home_unreachable') { m.textContent = 'אין כרגע קשר עם המצלמה. נסו שוב מאוחר יותר.'; m.dataset.keep = '1'; }
+        if (typeof j.enabled !== 'undefined') take(j);
+        poll();
+      })
+      .catch(function () { m.textContent = 'הבקשה לא נשלחה. בדקו את החיבור לאינטרנט.'; m.dataset.keep = '1'; paint(); });
+  });
+
+  setInterval(paint, 1000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  poll();
+})();
+</script>
+</body>
+</html>
