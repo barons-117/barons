@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
 :root {
   --bg: #0f1b2d; --card: #17263c; --line: rgba(255,255,255,.12);
   --text: #f2f5f9; --muted: #9fb0c6; --accent: #4f9dff; --warn: #f5b04a; --bad: #ff7a7a;
@@ -23,7 +24,8 @@ main { max-width: 440px; margin: 0 auto; padding: calc(18px + env(safe-area-inse
 h1 { font-size: 20px; font-weight: 700; }
 .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .frame { margin-top: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-  overflow: hidden; position: relative; aspect-ratio: 16 / 27; }
+  overflow: hidden; position: relative; aspect-ratio: 16 / 27;
+  width: min(100%, calc(66vh * 16 / 27)); width: min(100%, calc(66svh * 16 / 27)); margin-inline: auto; }
 .frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .frame .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   text-align: center; padding: 24px; color: var(--muted); font-size: 15px; line-height: 1.6; }
