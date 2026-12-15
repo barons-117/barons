@@ -12,7 +12,6 @@ import Recipes from './pages/Recipes'
 import RecipeDetail from './pages/RecipeDetail'
 import Marathon from './pages/Marathon'
 import Gym from './pages/Gym'
-import FamilyTree from './pages/FamilyTree'
 import Shopping from './pages/Shopping'
 import ShoppingQuick from './pages/ShoppingQuick'
 import Assets from './pages/Assets'
@@ -44,7 +43,6 @@ const ROUTE_PERMISSIONS = {
   '/recipes':    [SUPER_ADMIN, 'roy@barons.co.il', 'user@barons.co.il'],
   '/marathon':   [SUPER_ADMIN, 'roy@barons.co.il'],
   '/gym':        [SUPER_ADMIN],
-  '/family':     [SUPER_ADMIN, 'roy@barons.co.il', 'user@barons.co.il'],
   '/shopping':   [SUPER_ADMIN, 'roy@barons.co.il', 'user@barons.co.il'],
   '/school':     [SUPER_ADMIN, 'roy@barons.co.il', 'daphna@barons.co.il', 'danielle@barons.co.il'],
   '/smarthome':  [SUPER_ADMIN, 'roy@barons.co.il'],
@@ -90,7 +88,6 @@ const ROUTE_NAMES = {
   '/assets':        'נכסים',
   '/recipes':       'מתכונים',
   '/marathon':      'מרתון',
-  '/family':        'עץ משפחה',
   '/shopping':      'קניות',
   '/einav':         'שוברים עינב',
   '/shopping-quick':'קניות מהירות',
@@ -208,7 +205,6 @@ export default function App() {
         <Route path="/recipes/:id"     element={G('/recipes',     <RecipeDetail   session={session} />)} />
         <Route path="/marathon"        element={G('/marathon',    <Marathon       session={session} />)} />
         <Route path="/gym"             element={G('/gym',         <Gym            session={session} />)} />
-        <Route path="/family"          element={G('/family',      <FamilyTree     session={session} />)} />
         <Route path="/shopping"        element={G('/shopping',    <Shopping       session={session} />)} />
         <Route path="/school"          element={G('/school',      <School         session={session} />)} />
         <Route path="/smarthome"       element={G('/smarthome',   <SmartHome      session={session} />)} />
