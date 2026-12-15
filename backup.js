@@ -50,8 +50,6 @@ const TABLES = [
   'pro_recommendations',
   'profile_update_requests',
 
-  // עץ משפחה
-  'family_members',
 ]
 
 // הסר כפילויות אם יש
