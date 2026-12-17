@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import BaronsHeader from './BaronsHeader'
+import { RESEARCH_TYPE_STORES, RESEARCH_TYPE_LINKS } from '../data/voucherStores'
 
 // ── Logos ──────────────────────────────────────────────────────────────────────
 const VOUCHER_LOGOS = {
@@ -69,6 +70,16 @@ const TYPE_COLORS = {
   'ואוצ׳ר':             { bg: 'rgba(107,61,102,0.12)', text: '#6b3d66', border: 'rgba(107,61,102,0.3)' },
   'כרטיסי פיס':        { bg: 'rgba(184,138,46,0.14)', text: '#b88a2e', border: 'rgba(184,138,46,0.3)' },
   'מקדונלדס':           { bg: 'rgba(201,79,109,0.12)', text: '#c94f6d', border: 'rgba(201,79,109,0.3)' },
+  'דרים קארד':          { bg: 'rgba(107,61,102,0.12)', text: '#6b3d66', border: 'rgba(107,61,102,0.3)' },
+  'מקס Gift Card':      { bg: 'rgba(58,107,130,0.12)', text: '#3a6b82', border: 'rgba(58,107,130,0.3)' },
+  'תו הזהב':            { bg: 'rgba(184,138,46,0.14)', text: '#b88a2e', border: 'rgba(184,138,46,0.3)' },
+  'תו פלוס':            { bg: 'rgba(201,79,109,0.12)', text: '#c94f6d', border: 'rgba(201,79,109,0.3)' },
+  'סוויש פרפקט':        { bg: 'rgba(95,107,58,0.12)', text: '#5f6b3a', border: 'rgba(95,107,58,0.3)' },
+  'FOOD.STYLE':         { bg: 'rgba(46,122,122,0.12)', text: '#2e7a7a', border: 'rgba(46,122,122,0.3)' },
+  'GiftZone':           { bg: 'rgba(46,122,122,0.12)', text: '#2e7a7a', border: 'rgba(46,122,122,0.3)' },
+  'קבוצת קסטרו (LOVE)': { bg: 'rgba(232,123,58,0.14)', text: '#e87b3a', border: 'rgba(232,123,58,0.3)' },
+  'סקארה / גולברי':     { bg: 'rgba(201,79,109,0.12)', text: '#c94f6d', border: 'rgba(201,79,109,0.3)' },
+  'סופר-פארם':          { bg: 'rgba(58,107,130,0.12)', text: '#3a6b82', border: 'rgba(58,107,130,0.3)' },
   'אחר':                { bg: 'rgba(138,131,122,0.1)', text: '#8a837a', border: 'rgba(138,131,122,0.25)' },
 }
 
@@ -77,10 +88,12 @@ const VOUCHER_TYPES = [
   'נופשונית', 'נופשונית פלוס',
   'BUYME CHEF', 'BUYME ALL', 'ChefZone',
   'ישראכרט Gift Card',
+  'דרים קארד', 'מקס Gift Card', 'תו הזהב', 'תו פלוס', 'סוויש פרפקט',
+  'FOOD.STYLE', 'GiftZone', 'קבוצת קסטרו (LOVE)', 'סקארה / גולברי', 'סופר-פארם',
   'אל על', 'קרפור', 'כרטיסי פיס', 'מקדונלדס', 'אחר',
 ]
 
-const TYPE_STORES = {
+const BASE_TYPE_STORES = {
   'נופשונית': [
     'דן', 'לאונרדו', 'פתאל', 'ישרוטל', 'קיסר', 'רימונים',
     'פסגות', 'אורבי', 'הרודס', 'יו (U Hotels)', 'אסטרל',
@@ -127,7 +140,22 @@ const TYPE_STORES = {
   'קרפור': ['קרפור', 'קרפור מרקט'],
 }
 
-const TYPE_LINKS = {
+// Merge the hand-written defaults with the researched chain lists (src/data/voucherStores.js)
+const TYPE_STORES = (() => {
+  const norm = (x) => x.toLowerCase().replace(/[\s'"׳״`\-–.&,()]+/g, '')
+  const out = {}
+  for (const t of new Set([...Object.keys(BASE_TYPE_STORES), ...Object.keys(RESEARCH_TYPE_STORES)])) {
+    const seen = new Set(); const list = []
+    for (const s of [...(BASE_TYPE_STORES[t] || []), ...(RESEARCH_TYPE_STORES[t] || [])]) {
+      const k = norm(s)
+      if (k && !seen.has(k)) { seen.add(k); list.push(s) }
+    }
+    out[t] = list
+  }
+  return out
+})()
+
+const BASE_TYPE_LINKS = {
   'נופשונית':           'https://www.nofshonit.co.il',
   'נופשונית פלוס':      'https://www.swishgifts.co.il/brands',
   'BUYME CHEF':         'https://buyme.co.il/brands/752649',
@@ -135,6 +163,7 @@ const TYPE_LINKS = {
   'ישראכרט Gift Card':  'https://business.isracard.co.il/promotion_gifts/Gift_Card',
   'קרפור':              'https://www.carrefour.co.il',
 }
+const TYPE_LINKS = { ...RESEARCH_TYPE_LINKS, ...BASE_TYPE_LINKS }
 
 const RECEIVED_BY_OPTIONS = ['ארז', 'רועי', 'שניהם', 'אחר']
 
@@ -1038,7 +1067,10 @@ function CardsTab({ session, showAdd: showAddProp, setShowAdd: setShowAddProp })
 
 function StoreChips({ stores, type, editable, onChange }) {
   const [input, setInput] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const arr = storesToArr(stores)
+  const LIMIT = 24
+  const shown = editable || showAll ? arr : arr.slice(0, LIMIT)
 
   function add(val) {
     const t = val.trim()
@@ -1059,7 +1091,7 @@ function StoreChips({ stores, type, editable, onChange }) {
         {arr.length === 0 && !editable && (
           <span style={{ fontSize: 13, color: '#a39b8e', fontStyle: 'italic' }}>לא הוגדרו חנויות</span>
         )}
-        {arr.map((s, i) => (
+        {shown.map((s, i) => (
           <span key={i} style={{
             background: 'rgba(27,26,23,0.05)', color: '#4a4640', borderRadius: 20,
             padding: '4px 10px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5,
@@ -1071,6 +1103,14 @@ function StoreChips({ stores, type, editable, onChange }) {
             )}
           </span>
         ))}
+        {!editable && arr.length > LIMIT && (
+          <button onClick={() => setShowAll(v => !v)} style={{
+            background: 'none', border: '1px dashed rgba(27,26,23,0.15)', borderRadius: 20,
+            padding: '4px 10px', fontSize: 12, color: '#b88a2e', cursor: 'pointer', fontWeight: 600,
+          }}>
+            {showAll ? 'הצג פחות' : `+ עוד ${arr.length - LIMIT}`}
+          </button>
+        )}
       </div>
       {editable && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1625,10 +1665,19 @@ function VoucherFormModal({ title, initial, onClose, onSave }) {
   const [activeTab, setActiveTab] = useState('info')
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
+  // New voucher: picking a type loads that type's chain list into "stores".
+  // The list is replaced only while it is empty or still exactly the previous
+  // type's defaults, so stores typed by hand are never thrown away.
+  // Editing an existing voucher never changes stores here (use "מלא אוטומטית").
   function handleTypeChange(t) {
-    set('type', t)
-    if (!initial && !form.stores && TYPE_STORES[t])
-      set('stores', arrToStores(TYPE_STORES[t]))
+    setForm(f => {
+      const next = { ...f, type: t }
+      if (initial) return next
+      const prevDefaults = arrToStores(TYPE_STORES[f.type] || [])
+      const untouched = !f.stores || f.stores === prevDefaults
+      if (untouched) next.stores = TYPE_STORES[t] ? arrToStores(TYPE_STORES[t]) : ''
+      return next
+    })
   }
 
   async function handleSave() {
