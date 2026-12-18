@@ -74,7 +74,7 @@ const CSS = `
 .ev-stat{padding:14px 22px;min-width:126px;border-inline-start:1px solid var(--hairS)}
 .ev-stat:first-child{border-inline-start:none}
 .ev-stat .k{font-size:13px;color:var(--ink2);font-weight:600}
-.ev-stat .v{font-size:26px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.2}
+.ev-stat .v{font-size:26px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
 .ev-stat .x{font-size:12.5px;color:var(--ink3)}
 .ev-stat.danger .v{color:var(--danger)}
 .ev-stat.crit .v{color:var(--crit)}
@@ -382,7 +382,7 @@ const CSS = `
 @media (max-width:780px){
   .ev-hero{grid-template-columns:1fr;align-items:start}
   .ev-stats{width:100%;overflow-x:auto}
-  .ev-stat{flex:1;min-width:114px;padding:12px 15px}
+  .ev-stat{flex:1 1 0;min-width:0;padding:12px 15px}
   .ev-field{flex:1}
   .ev-field input{min-width:0;width:100%}
   .ev-search{margin-top:16px}
@@ -393,6 +393,13 @@ const CSS = `
   .ev-alert{align-items:flex-start;flex-wrap:wrap}
   .ev-alert button{margin-inline-start:0;width:100%}
   .ev-mf .ev-btn{flex:1}
+}
+/* טלפון: היתרה הכוללת בשורה משלה, שלא תעלה על מספר השוברים */
+@media (max-width:680px){
+  .ev-stats{flex-wrap:wrap;overflow:visible}
+  .ev-stat:first-child{flex-basis:100%;border-bottom:1px solid var(--hairS)}
+  .ev-stat:nth-child(2){border-inline-start:none}
+  .ev-stat .v{font-size:clamp(21px,6.6vw,26px)}
 }
 @media (prefers-reduced-motion:reduce){.ev *{animation-duration:.01ms !important;transition-duration:.01ms !important}}
 `
