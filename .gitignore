@@ -30,3 +30,7 @@ dist-ssr
 # Local tooling
 .claude/
 supabase/.temp/
+
+# Database backups hold private data. This repo is public.
+[Bb]ackup*/
+*.bundle

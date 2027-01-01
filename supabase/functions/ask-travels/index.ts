@@ -159,6 +159,23 @@ async function fetchTripCorpus(supabase: any) {
 }
 
 // ---------------------------------------------------------------------------
+// ACCESS — הטיולים פרטיים: רק ארז
+// ---------------------------------------------------------------------------
+const ALLOWED = ["erez@barons.co.il"];
+
+// מי קורא לפונקציה? מאמת את החיבור מול Supabase ומחזיר את המייל, או null.
+async function callerEmail(req: Request): Promise<string | null> {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")
+  if (!token) return null
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, {
+    headers: { apikey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, Authorization: `Bearer ${token}` },
+  })
+  if (!r.ok) return null
+  const email = (await r.json())?.email
+  return typeof email === "string" ? email.toLowerCase() : null
+}
+
+// ---------------------------------------------------------------------------
 // HANDLER
 // ---------------------------------------------------------------------------
 Deno.serve(async (req) => {
@@ -167,6 +184,14 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const email = await callerEmail(req);
+    if (!email || !ALLOWED.includes(email)) {
+      return new Response(
+        JSON.stringify({ error: email ? "Not allowed" : "Login required" }),
+        { status: email ? 403 : 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
     const { messages } = await req.json();
     if (!Array.isArray(messages) || messages.length === 0) {
       return new Response(
