@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 //   fx    — { ILS:1, USD:…, EUR:…, GBP:…, HUF:… }  כמה שקלים ליחידה אחת
 //   date  — תאריך השער שהתקבל (YYYY-MM-DD)
 //   live  — true רק אם באמת התקבלו שערים מהרשת. אף פעם לא נחשים.
+//           אם הרשת נכשלה: השער האחרון שנמשך בדפדפן הזה, עם התאריך שלו, ו-live=false.
 //   error — הודעת שגיאה אם שני המקורות נכשלו
 //
 // ⚠️ אין להמיר מטבע בתוך load() או כל פונקציית טעינה אחרת — היא רצה לפני
@@ -14,20 +15,28 @@ import { useEffect, useState } from 'react'
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'HUF']
 
-// שערי גיבוי — בשימוש רק אם שני המקורות נכשלו. live יחזור false.
-const FALLBACK = { ILS: 1, USD: 3.05, EUR: 3.55, HUF: 0.0092, GBP: 4.10 }
+// שערי גיבוי — רק בדפדפן שמעולם לא הצליח למשוך שער. live יחזור false. (ECB, 31/12/2026)
+const FALLBACK = { ILS: 1, USD: 3.38, EUR: 3.58, HUF: 0.0098, GBP: 4.29 }
 
 const CACHE_KEY = 'barons_fx_v2'
 const CACHE_TTL = 6 * 60 * 60 * 1000   // 6 שעות
 
-function readCache() {
+// השער האחרון שנמשך בהצלחה, גם אם הוא ישן
+function readLast() {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
     if (!raw) return null
     const c = JSON.parse(raw)
-    if (!c?.fx?.USD || Date.now() - c.ts > CACHE_TTL) return null
-    return c
+    return c?.fx?.USD ? c : null
   } catch { return null }
+}
+
+const isFresh = c => !!c && Date.now() - c.ts <= CACHE_TTL
+
+// מצב לא-חי: השער האחרון שנמשך, ואם אין כזה — שערי הגיבוי
+function offline(error = null) {
+  const last = readLast()
+  return { fx: last?.fx || FALLBACK, date: last?.date || null, live: false, error }
 }
 
 function writeCache(fx, date) {
@@ -67,17 +76,16 @@ async function fetchErApi(signal) {
 }
 
 export function useFxRates() {
-  const cached = readCache()
-
-  const [state, setState] = useState(
-    cached
-      ? { fx: cached.fx, date: cached.date, live: true,  error: null }
-      : { fx: FALLBACK,  date: null,        live: false, error: null }
-  )
+  const [state, setState] = useState(() => {
+    const last = readLast()
+    return isFresh(last)
+      ? { fx: last.fx, date: last.date, live: true, error: null }
+      : offline()
+  })
 
   useEffect(() => {
     // מטמון תקף — לא מטריחים את הרשת
-    if (readCache()) return
+    if (isFresh(readLast())) return
 
     const ctrl = new AbortController()
     let alive = true
@@ -96,7 +104,7 @@ export function useFxRates() {
         }
       }
       if (alive) {
-        setState({ fx: FALLBACK, date: null, live: false, error: 'לא ניתן למשוך שערים עדכניים' })
+        setState(offline('לא ניתן למשוך שערים עדכניים'))
       }
     })()
 
