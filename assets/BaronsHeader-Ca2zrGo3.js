@@ -1,4 +1,4 @@
-import{a as e,d as t,f as n,s as r,t as i}from"./index-CgcuWN6W.js";var a=n(t(),1),o=i(),s=`'Open Sans Hebrew', 'Open Sans', sans-serif`,c=`barons-header-emil-styles`,l=`
+import{a as e,d as t,f as n,s as r,t as i}from"./index-BfYCfn5e.js";var a=n(t(),1),o=i(),s=`'Open Sans Hebrew', 'Open Sans', sans-serif`,c=`barons-header-emil-styles`,l=`
 :root {
   --bh-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --bh-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

@@ -1,4 +1,4 @@
-import{a as e,d as t,f as n,t as r}from"./index-CgcuWN6W.js";var i=n(t(),1),a=r(),o=`voucher-images`,s=`
+import{a as e,d as t,f as n,t as r}from"./index-BfYCfn5e.js";var i=n(t(),1),a=r(),o=`voucher-images`,s=`
 .qa{
   --paper:#F6F5F2; --card:#FFFFFF; --soft:#FAFAF9;
   --ink:#15161A; --ink2:#44484F; --ink3:#666B73;
