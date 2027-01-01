@@ -1,59 +1,110 @@
-// useFxRates.js — hook לשערי חליפין חיים
-// API: frankfurter.app — חינמי, ללא key, מבוסס ECB
-// מחזיר כמה ILS שווה 1 יחידה של כל מטבע
+import { useEffect, useState } from 'react'
 
-import { useState, useEffect } from 'react'
+// ─── שערי מטבע חיים ───────────────────────────────────────────────────────────
+//
+// מחזיר { fx, date, live, error }.
+//   fx    — { ILS:1, USD:…, EUR:…, GBP:…, HUF:… }  כמה שקלים ליחידה אחת
+//   date  — תאריך השער שהתקבל (YYYY-MM-DD)
+//   live  — true רק אם באמת התקבלו שערים מהרשת. אף פעם לא נחשים.
+//   error — הודעת שגיאה אם שני המקורות נכשלו
+//
+// ⚠️ אין להמיר מטבע בתוך load() או כל פונקציית טעינה אחרת — היא רצה לפני
+// שה-hook סיים למשוך, והערך ננעל על ה-fallback לצמיתות.
+// ההמרה תמיד ב-useMemo שתלוי ב-fx. ראה BARONS_SKILL §20.
 
-const FALLBACK_FX = { ILS: 1, USD: 3.72, EUR: 4.05, HUF: 0.0096, GBP: 4.70 }
-const CACHE_KEY   = 'barons_fx_cache'
-const CACHE_TTL   = 1000 * 60 * 60 * 4  // 4 שעות
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'HUF']
+
+// שערי גיבוי — בשימוש רק אם שני המקורות נכשלו. live יחזור false.
+const FALLBACK = { ILS: 1, USD: 3.05, EUR: 3.55, HUF: 0.0092, GBP: 4.10 }
+
+const CACHE_KEY = 'barons_fx_v2'
+const CACHE_TTL = 6 * 60 * 60 * 1000   // 6 שעות
+
+function readCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    if (!raw) return null
+    const c = JSON.parse(raw)
+    if (!c?.fx?.USD || Date.now() - c.ts > CACHE_TTL) return null
+    return c
+  } catch { return null }
+}
+
+function writeCache(fx, date) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ fx, date, ts: Date.now() }))
+  } catch { /* מצב פרטי או אחסון מלא — לא קריטי */ }
+}
+
+// ─── מקור 1: Frankfurter (נתוני ECB, ללא מפתח) ───────────────────────────────
+async function fetchFrankfurter(signal) {
+  const url = `https://api.frankfurter.dev/v1/latest?base=ILS&symbols=${CURRENCIES.join(',')}`
+  const res = await fetch(url, { signal })
+  if (!res.ok) throw new Error(`frankfurter ${res.status}`)
+  const data = await res.json()
+  if (!data?.rates?.USD) throw new Error('frankfurter: no rates')
+
+  // ה-API מחזיר כמה מטבע-זר לשקל אחד. אנחנו רוצים את ההפך.
+  const fx = { ILS: 1 }
+  CURRENCIES.forEach(c => { if (data.rates[c]) fx[c] = 1 / data.rates[c] })
+  return { fx, date: data.date }
+}
+
+// ─── מקור 2: open.er-api.com (גיבוי, ללא מפתח) ───────────────────────────────
+async function fetchErApi(signal) {
+  const res = await fetch('https://open.er-api.com/v6/latest/ILS', { signal })
+  if (!res.ok) throw new Error(`er-api ${res.status}`)
+  const data = await res.json()
+  if (data?.result !== 'success' || !data?.rates?.USD) throw new Error('er-api: no rates')
+
+  const fx = { ILS: 1 }
+  CURRENCIES.forEach(c => { if (data.rates[c]) fx[c] = 1 / data.rates[c] })
+  const date = (data.time_last_update_utc
+    ? new Date(data.time_last_update_utc)
+    : new Date()
+  ).toISOString().slice(0, 10)
+  return { fx, date }
+}
 
 export function useFxRates() {
-  const [fx,      setFx]      = useState(FALLBACK_FX)
-  const [loading, setLoading] = useState(true)
-  const [date,    setDate]    = useState(null)
+  const cached = readCache()
+
+  const [state, setState] = useState(
+    cached
+      ? { fx: cached.fx, date: cached.date, live: true,  error: null }
+      : { fx: FALLBACK,  date: null,        live: false, error: null }
+  )
 
   useEffect(() => {
-    async function load() {
-      // בדוק cache
-      try {
-        const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null')
-        if (cached && Date.now() - cached.ts < CACHE_TTL) {
-          setFx(cached.fx)
-          setDate(cached.date)
-          setLoading(false)
-          return
-        }
-      } catch {}
+    // מטמון תקף — לא מטריחים את הרשת
+    if (readCache()) return
 
-      // שלוף מ-API
-      try {
-        // frankfurter מחזיר: כמה USD/EUR/HUF/GBP שווה 1 ILS
-        // אנחנו צריכים ההפך: כמה ILS שווה 1 USD/EUR וכו'
-        const res  = await fetch('https://api.frankfurter.app/latest?from=ILS&to=USD,EUR,HUF,GBP')
-        const data = await res.json()
-        // data.rates = { USD: 0.268, EUR: 0.247, HUF: 104.2, GBP: 0.213 }
-        // הופכים: 1/rate = כמה ILS שווה 1 מטבע זר
-        const rates = data.rates
-        const newFx = {
-          ILS: 1,
-          USD: 1 / rates.USD,
-          EUR: 1 / rates.EUR,
-          HUF: 1 / rates.HUF,
-          GBP: 1 / rates.GBP,
+    const ctrl = new AbortController()
+    let alive = true
+
+    ;(async () => {
+      for (const fetcher of [fetchFrankfurter, fetchErApi]) {
+        try {
+          const { fx, date } = await fetcher(ctrl.signal)
+          if (!alive) return
+          writeCache(fx, date)
+          setState({ fx, date, live: true, error: null })
+          return
+        } catch (err) {
+          if (err?.name === 'AbortError') return
+          console.warn('[useFxRates]', err.message)
         }
-        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ fx: newFx, date: data.date, ts: Date.now() }))
-        setFx(newFx)
-        setDate(data.date)
-      } catch {
-        // fallback לערכים hardcoded אם ה-API נפל
-        console.warn('FX API failed, using fallback rates')
-      } finally {
-        setLoading(false)
       }
-    }
-    load()
+      if (alive) {
+        setState({ fx: FALLBACK, date: null, live: false, error: 'לא ניתן למשוך שערים עדכניים' })
+      }
+    })()
+
+    return () => { alive = false; ctrl.abort() }
   }, [])
 
-  return { fx, loading, date }
+  return state
 }
+
+export { FALLBACK as FALLBACK_FX }
+export default useFxRates

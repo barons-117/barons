@@ -561,7 +561,9 @@ function countEntityMatches(entity, assets, allPartners, typeFilter, statusFilte
 
 function FxNotice({ fx, fxDate, live }) {
   const rates  = fx || FALLBACK_FX
-  const isLive = live !== false && !!fx
+  // ⚠️ ירוק רק כשה-hook אומר במפורש live===true.
+  // קיום fx לבדו לא מעיד על כלום — גם ה-fallback הוא אובייקט תקין.
+  const isLive = live === true
 
   // כל מטבע שיש לו שער — לא רשימה קשיחה, כדי שמטבע חדש יופיע מעצמו
   const shown = ['USD', 'EUR', 'GBP', 'HUF']
