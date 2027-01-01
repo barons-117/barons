@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { startAuthentication, browserSupportsWebAuthn } from '@simplewebauthn/browser'
-import { matchProtectedRoute, isUnlocked, markUnlocked } from '../lib/biometricLock'
+import { startAuthentication, browserSupportsWebAuthn, WebAuthnAbortService } from '@simplewebauthn/browser'
+import { matchProtectedRoute, isUnlocked, markUnlocked, readLockMethods, writeLockMethods } from '../lib/biometricLock'
 
 const FONT = "'Open Sans Hebrew', 'Open Sans', Arial, sans-serif"
 const PIN_LENGTH = 6
@@ -66,69 +66,53 @@ const LOCK_STYLE = `
   }
   .lock-btn-primary:active:not(:disabled) { transform: translateY(0) scale(0.98); }
   .lock-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .lock-key {
+    height: 60px; border: none; border-radius: 30px; background: #F4F0E8; color: #1A1A1A;
+    font: 600 24px ${FONT}; cursor: pointer; padding: 0;
+    touch-action: manipulation; user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lock-key:active:not(:disabled) { background: #E6DCC8 !important; }
+  .lock-key:focus-visible { outline: 2px solid #B8872D; outline-offset: 2px; }
 `
 
-// ─── PinInput (same component as Profile.jsx, inlined for self-containment) ──
-function PinInput({ value, onChange, length = 6, autoFocus = false, disabled = false }) {
-  const inputsRef = useRef([])
-
-  function handleChange(idx, char) {
-    if (char && !/^\d$/.test(char)) return
-    const arr = value.padEnd(length, ' ').split('')
-    arr[idx] = char || ' '
-    const newVal = arr.join('').replace(/\s+$/, '')
-    onChange(newVal)
-    if (char && idx < length - 1) inputsRef.current[idx + 1]?.focus()
-  }
-
-  function handleKey(idx, e) {
-    if (e.key === 'Backspace' && !value[idx] && idx > 0) inputsRef.current[idx - 1]?.focus()
-  }
-
-  function handlePaste(e) {
-    e.preventDefault()
-    const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, length)
-    if (pasted) {
-      onChange(pasted)
-      inputsRef.current[Math.min(pasted.length, length - 1)]?.focus()
+// ─── PinPad ──────────────────────────────────────────────────────────
+// לוח מקשים על המסך + הקלדה מהמקלדת, בלי שדות <input>:
+// כך אין מקלדת אייפון שצריך לפתוח, ומנהלי סיסמאות (RoboForm, Apple) לא נצמדים למסך.
+function PinPad({ value, onDigit, onDelete, length = 6, disabled = false, error = false }) {
+  useEffect(() => {
+    if (disabled) return
+    function onKey(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); onDigit(e.key) }
+      else if (e.key === 'Backspace') { e.preventDefault(); onDelete() }
     }
-  }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [disabled, onDigit, onDelete])
 
   return (
-    <div style={{ display:'flex', gap:8, direction:'ltr', justifyContent:'center' }}>
-      {Array.from({ length }).map((_, i) => (
-        <input
-          key={i}
-          ref={el => inputsRef.current[i] = el}
-          type="tel"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          maxLength={1}
-          value={value[i] || ''}
-          onChange={e => handleChange(i, e.target.value)}
-          onKeyDown={e => handleKey(i, e)}
-          onPaste={i === 0 ? handlePaste : undefined}
-          autoFocus={autoFocus && i === 0}
-          disabled={disabled}
-          style={{
-            width:42, height:52,
-            textAlign:'center', fontSize:22, fontWeight:700,
-            fontFamily:FONT, color:'#1A1A1A',
-            border:'1.5px solid rgba(0,0,0,0.12)',
-            borderRadius:10, background:'#FAF8F4',
-            outline:'none',
-            transition:'border-color 180ms, box-shadow 180ms',
-          }}
-          onFocus={e => {
-            e.target.style.borderColor = '#B8872D'
-            e.target.style.boxShadow = '0 0 0 3px rgba(184,135,45,0.12)'
-          }}
-          onBlur={e => {
-            e.target.style.borderColor = 'rgba(0,0,0,0.12)'
-            e.target.style.boxShadow = 'none'
-          }}
-        />
-      ))}
+    <div style={{ direction:'ltr' }}>
+      <div role="status" aria-label={`הוקלדו ${value.length} מתוך ${length} ספרות`}
+        style={{ display:'flex', gap:14, justifyContent:'center', marginBottom:22 }}>
+        {Array.from({ length }).map((_, i) => (
+          <span key={i} style={{
+            width:14, height:14, borderRadius:'50%',
+            border:`1.5px solid ${error ? '#dc2626' : '#B8872D'}`,
+            background: i < value.length ? '#B8872D' : 'transparent',
+          }} />
+        ))}
+      </div>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 68px)', gap:'10px 18px', justifyContent:'center' }}>
+        {['1','2','3','4','5','6','7','8','9','','0','del'].map(k => k === '' ? <span key="gap" /> : (
+          <button key={k} type="button" className="lock-key" disabled={disabled}
+            aria-label={k === 'del' ? 'מחק ספרה' : k}
+            onClick={() => k === 'del' ? onDelete() : onDigit(k)}
+            style={k === 'del' ? { background:'transparent', fontSize:20, color:'#71717A' } : undefined}>
+            {k === 'del' ? '⌫' : k}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -136,221 +120,210 @@ function PinInput({ value, onChange, length = 6, autoFocus = false, disabled = f
 // ============================================================
 // Main wrapper
 // ============================================================
-export default function RequireBiometric({ route: explicitRoute, children }) {
-  const navigate = useNavigate()
+// אפשרויות ה-Face ID נמשכות מראש ותקפות בשרת 5 דקות
+const OPTIONS_MAX_AGE_MS = 4 * 60 * 1000
+
+async function webauthnCall(action, body) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) throw new Error('לא מחובר')
+  const res = await fetch(`${EDGE_FN_URL}?action=${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || data.detail || 'שגיאה באימות')
+  return data
+}
+
+// נעילה נפרדת לכל אזור ומשתמש: מעבר ישיר בין אזורים מתחיל ממצב נקי
+export default function RequireBiometric({ route: explicitRoute, session, children }) {
   const location = useLocation()
   const route = explicitRoute || matchProtectedRoute(location.pathname)
+  const userId = session?.user?.id
+  if (!userId) return null      // Guard כבר מפנה לדף הכניסה
+  if (!route) return children
+  return <Lock key={`${userId}:${route}`} route={route} userId={userId}>{children}</Lock>
+}
 
-  const [user, setUser] = useState(null)
-  const [checking, setChecking] = useState(true)
-  const [unlocked, setUnlocked] = useState(false)
-  const [noAuthMethods, setNoAuthMethods] = useState(false)
+function Lock({ route, userId, children }) {
+  const navigate = useNavigate()
 
-  // UI mode: 'biometric' | 'pin'
-  const [mode, setMode] = useState('biometric')
+  // הכול נקבע מיד מהדפדפן, בלי לחכות לרשת.
+  const [unlocked, setUnlocked] = useState(() => isUnlocked(route, userId))
+  const [methods, setMethods] = useState(() => readLockMethods(userId))   // { pin, passkey } | null
+  const [loadError, setLoadError] = useState(false)
 
-  // Biometric state
-  const [bioStatus, setBioStatus] = useState('idle')  // 'idle' | 'prompting' | 'failed' | 'cancelled' | 'no-passkeys' | 'unsupported'
+  // Biometric: 'idle' | 'prompting' | 'failed' | 'cancelled'
+  const [bioStatus, setBioStatus] = useState('idle')
   const [bioError, setBioError] = useState('')
-  const bioTriggeredRef = useRef(false)
+  const attemptRef = useRef(0)          // מספר הניסיון הפעיל; ניסיון שבוטל לא יקפיץ חלון
+  const autoTriedRef = useRef(false)
+  const optionsRef = useRef(null)       // { promise, at }
+  const profileRef = useRef(null)       // Promise של { pin_hash, pin_salt }
 
-  // PIN state
+  // PIN
   const [pin, setPin] = useState('')
   const [pinChecking, setPinChecking] = useState(false)
   const [pinError, setPinError] = useState('')
-  const [hasPinConfigured, setHasPinConfigured] = useState(false)
 
-  // ─── Initial check: user, route, current unlock status ──────────
-  useEffect(() => {
-    let cancelled = false
-    async function init() {
-      const { data: { user: u } } = await supabase.auth.getUser()
-      if (cancelled) return
+  const supported = browserSupportsWebAuthn()
+  const canPin = !!methods?.pin
+  const canBio = !!methods?.passkey && supported
+  const checking = !unlocked && !methods && !loadError
+  const noAuthMethods = !!methods && !canPin && !methods.passkey
 
-      if (!u) { navigate('/'); return }
-      setUser(u)
+  const loadProfile = useCallback(() => {
+    const p = supabase.from('user_profiles').select('pin_hash, pin_salt').eq('user_id', userId).maybeSingle()
+      .then(({ data, error }) => { if (error) throw error; return data })
+    p.catch(() => { if (profileRef.current === p) profileRef.current = null })
+    profileRef.current = p
+    return p
+  }, [userId])
 
-      // No protected route → just allow
-      if (!route) { setUnlocked(true); setChecking(false); return }
-
-      // Already unlocked recently? skip
-      if (isUnlocked(route, u.id)) {
-        setUnlocked(true); setChecking(false); return
-      }
-
-      // Check what auth methods this user has configured
-      const { data: profile } = await supabase
-        .from('user_profiles')
-        .select('pin_hash')
-        .eq('user_id', u.id)
-        .maybeSingle()
-      if (cancelled) return
-      const pinConfigured = !!profile?.pin_hash
-      setHasPinConfigured(pinConfigured)
-
-      // Check if user has any passkeys
-      const { data: passkeys } = await supabase
-        .from('user_passkeys')
-        .select('id')
-        .eq('user_id', u.id)
-        .limit(1)
-      if (cancelled) return
-      const hasPasskeys = passkeys && passkeys.length > 0
-
-      // CRITICAL: if no auth methods at all → show "configure first" screen
-      if (!pinConfigured && !hasPasskeys) {
-        setNoAuthMethods(true)
-        setChecking(false)
-        return
-      }
-
-      // Check WebAuthn support — if not supported, force PIN mode
-      if (!browserSupportsWebAuthn()) {
-        setBioStatus('unsupported')
-        setMode('pin')
-        setChecking(false)
-        return
-      }
-
-      // No passkeys but has PIN → start in PIN mode
-      if (!hasPasskeys) {
-        setBioStatus('no-passkeys')
-        setMode('pin')
-        setChecking(false)
-        return
-      }
-
-      // Has passkeys → biometric mode (will auto-trigger)
-      setChecking(false)
-    }
-    init()
-    return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route])
-
-  // ─── Auto-trigger biometric prompt once ready ───────────────────
-  useEffect(() => {
-    if (checking || unlocked || mode !== 'biometric') return
-    if (bioStatus !== 'idle') return
-    if (bioTriggeredRef.current) return
-    bioTriggeredRef.current = true
-    triggerBiometric()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checking, unlocked, mode, bioStatus])
-
-  // ─── Trigger Face ID / Touch ID flow ────────────────────────────
-  async function triggerBiometric() {
-    setBioStatus('prompting')
-    setBioError('')
+  // ─── מה מוגדר למשתמש: שתי הבקשות במקביל, ברקע ───────────────────
+  const loadMethods = useCallback(async () => {
+    setLoadError(false)
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session?.access_token) throw new Error('לא מחובר')
-      const headers = {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${session.access_token}`,
-      }
+      const [profile, keys] = await Promise.all([
+        loadProfile(),
+        supabase.from('user_passkeys').select('id').eq('user_id', userId).limit(1)
+          .then(({ data, error }) => { if (error) throw error; return data }),
+      ])
+      const m = { pin: !!profile?.pin_hash, passkey: keys.length > 0 }
+      writeLockMethods(userId, m)
+      setMethods(m)
+    } catch {
+      if (!readLockMethods(userId)) setLoadError(true)
+    }
+  }, [userId, loadProfile])
 
-      // Step 1: Get authentication options
-      const optsRes = await fetch(`${EDGE_FN_URL}?action=authenticate-options`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({}),
-      })
-      const optsBody = await optsRes.json()
-      if (!optsRes.ok) {
-        throw new Error(optsBody.error || optsBody.detail || 'שגיאה בקבלת אפשרויות אימות')
-      }
+  useEffect(() => {
+    if (!unlocked) loadMethods()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadMethods])
 
-      // Step 2: Trigger native prompt
-      let authResp
+  // ─── Face ID: האפשרויות נמשכות מראש, החלון עצמו נפתח רק בבקשה ───
+  const prefetchOptions = useCallback(() => {
+    const cur = optionsRef.current
+    if (cur && Date.now() - cur.at < OPTIONS_MAX_AGE_MS) return cur.promise
+    const promise = webauthnCall('authenticate-options', {})
+    promise.catch(() => { if (optionsRef.current?.promise === promise) optionsRef.current = null })
+    optionsRef.current = { promise, at: Date.now() }
+    return promise
+  }, [])
+
+  useEffect(() => {
+    if (!unlocked && canBio) prefetchOptions()
+  }, [unlocked, canBio, prefetchOptions])
+
+  const cancelBiometric = useCallback(() => {
+    attemptRef.current++
+    WebAuthnAbortService.cancelCeremony()
+    setBioStatus('idle'); setBioError('')
+  }, [])
+
+  // יציאה מהמסך מבטלת חלון פתוח או כזה שעוד לא נפתח
+  useEffect(() => () => {
+    attemptRef.current++
+    WebAuthnAbortService.cancelCeremony()
+  }, [])
+
+  const unlock = useCallback(() => {
+    attemptRef.current++
+    WebAuthnAbortService.cancelCeremony()
+    markUnlocked(route, userId)
+    setUnlocked(true)
+  }, [route, userId])
+
+  const triggerBiometric = useCallback(async () => {
+    const attempt = ++attemptRef.current
+    const stale = () => attempt !== attemptRef.current
+    setBioStatus('prompting'); setBioError('')
+    try {
+      const { options } = await prefetchOptions()
+      if (stale()) return
+      optionsRef.current = null          // חד-פעמי
+      let response
       try {
-        authResp = await startAuthentication({ optionsJSON: optsBody.options })
+        response = await startAuthentication({ optionsJSON: options })
       } catch (e) {
-        if (e?.name === 'NotAllowedError') {
-          setBioStatus('cancelled')
-          return
-        }
+        if (stale()) return
+        if (e?.name === 'NotAllowedError') { setBioStatus('cancelled'); prefetchOptions(); return }
         throw new Error(e?.message || 'שגיאה בזיהוי הביומטרי')
       }
-
-      // Step 3: Verify with Edge Function
-      const verifyRes = await fetch(`${EDGE_FN_URL}?action=authenticate-verify`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ response: authResp }),
-      })
-      const verifyBody = await verifyRes.json()
-      if (!verifyRes.ok || !verifyBody.verified) {
-        throw new Error(verifyBody.error || verifyBody.detail || 'אימות נכשל')
-      }
-
-      // Success!
-      markUnlocked(route, user.id)
-      setUnlocked(true)
+      if (stale()) return
+      const { verified } = await webauthnCall('authenticate-verify', { response })
+      if (stale()) return
+      if (!verified) throw new Error('אימות נכשל')
+      unlock()
     } catch (e) {
+      if (stale()) return
       setBioStatus('failed')
       setBioError(e.message || 'שגיאה לא ידועה')
+      prefetchOptions()
     }
-  }
+  }, [prefetchOptions, unlock])
 
-  // ─── PIN verification ───────────────────────────────────────────
+  // רק למי שאין לו קוד: Face ID נפתח לבד, כמו קודם
+  useEffect(() => {
+    if (unlocked || canPin || !canBio || autoTriedRef.current) return
+    autoTriedRef.current = true
+    triggerBiometric()
+  }, [unlocked, canPin, canBio, triggerBiometric])
+
+  // ─── PIN ────────────────────────────────────────────────────────
+  const onDigit = useCallback(d => {
+    cancelBiometric()                    // התחיל להקליד — Face ID לא יקפוץ יותר
+    setPinError('')
+    setPin(p => p.length < PIN_LENGTH ? p + d : p)
+  }, [cancelBiometric])
+  const onDelete = useCallback(() => setPin(p => p.slice(0, -1)), [])
+
   async function verifyPin() {
-    if (pin.length !== PIN_LENGTH) {
-      setPinError(`יש להזין ${PIN_LENGTH} ספרות`)
-      return
-    }
-    // Check lockout
-    const lockout = getLockoutInfo(user.id)
+    const lockout = getLockoutInfo(userId)
     if (lockout.lockedUntil > Date.now()) {
       const minsLeft = Math.ceil((lockout.lockedUntil - Date.now()) / 60000)
       setPinError(`חסום עקב ניסיונות שגויים. נסה שוב בעוד ${minsLeft} דקות`)
+      setPin('')
       return
     }
-
     setPinChecking(true)
     setPinError('')
     try {
-      const { data: profile } = await supabase
-        .from('user_profiles')
-        .select('pin_hash, pin_salt')
-        .eq('user_id', user.id)
-        .maybeSingle()
+      const profile = await (profileRef.current || loadProfile())
       if (!profile?.pin_hash || !profile?.pin_salt) {
         setPinError('לא הוגדר PIN. עבור לפרופיל להגדיר.')
-        setPinChecking(false)
         return
       }
-      const inputHash = await hashPin(pin, profile.pin_salt)
-      if (inputHash !== profile.pin_hash) {
-        const newAttempts = lockout.attempts + 1
-        if (newAttempts >= PIN_MAX_ATTEMPTS) {
-          setLockoutInfo(user.id, { attempts: 0, lockedUntil: Date.now() + PIN_LOCKOUT_MINUTES * 60000 })
-          setPinError(`נחסמת ל-${PIN_LOCKOUT_MINUTES} דקות עקב ניסיונות שגויים`)
-        } else {
-          setLockoutInfo(user.id, { attempts: newAttempts, lockedUntil: 0 })
-          setPinError(`PIN שגוי (${PIN_MAX_ATTEMPTS - newAttempts} ניסיונות נותרו)`)
-        }
-        setPin('')
-        setPinChecking(false)
+      if (await hashPin(pin, profile.pin_salt) === profile.pin_hash) {
+        clearLockoutInfo(userId)
+        unlock()
         return
       }
-      // Success!
-      clearLockoutInfo(user.id)
-      markUnlocked(route, user.id)
-      setUnlocked(true)
-    } catch (e) {
-      setPinError('שגיאה: ' + (e.message || ''))
+      const attempts = lockout.attempts + 1
+      if (attempts >= PIN_MAX_ATTEMPTS) {
+        setLockoutInfo(userId, { attempts: 0, lockedUntil: Date.now() + PIN_LOCKOUT_MINUTES * 60000 })
+        setPinError(`נחסמת ל-${PIN_LOCKOUT_MINUTES} דקות עקב ניסיונות שגויים`)
+      } else {
+        setLockoutInfo(userId, { attempts, lockedUntil: 0 })
+        setPinError(`PIN שגוי (${PIN_MAX_ATTEMPTS - attempts} ניסיונות נותרו)`)
+      }
+    } catch {
+      setPinError('אין חיבור כרגע. נסה שוב')
+    } finally {
+      setPin('')
       setPinChecking(false)
     }
   }
 
-  // Auto-submit when 6 digits entered
   useEffect(() => {
-    if (mode === 'pin' && pin.length === PIN_LENGTH && !pinChecking) {
-      verifyPin()
-    }
+    if (pin.length === PIN_LENGTH && !pinChecking) verifyPin()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pin, mode])
+  }, [pin])
+
+  // ─── Unlocked — render children normally ───────────────────────
+  if (unlocked) return children
 
   // ─── If still checking initial state — silent loading ──────────
   if (checking) {
@@ -360,6 +333,7 @@ export default function RequireBiometric({ route: explicitRoute, children }) {
         display:'flex', alignItems:'center', justifyContent:'center',
         fontFamily:FONT,
       }}>
+        <style>{LOCK_STYLE}</style>
         <div className="lock-spinner" style={{
           borderColor:'#B8872D', borderTopColor:'transparent',
           width:32, height:32, borderWidth:3,
@@ -367,9 +341,6 @@ export default function RequireBiometric({ route: explicitRoute, children }) {
       </div>
     )
   }
-
-  // ─── Unlocked — render children normally ───────────────────────
-  if (unlocked) return children
 
   // ─── No auth methods configured — guide user to set up ─────────
   if (noAuthMethods) {
@@ -491,118 +462,57 @@ export default function RequireBiometric({ route: explicitRoute, children }) {
         </div>
         <h1 style={{ fontSize:24, fontWeight:900, color:'#1A1A1A', margin:'0 0 8px',
           letterSpacing:'-0.02em' }}>
-          {mode === 'biometric' ? 'זיהוי ביומטרי' : 'הזן קוד PIN'}
+          {canPin ? 'הזן קוד PIN' : 'זיהוי ביומטרי'}
         </h1>
-        <div style={{ fontSize:13, color:'#71717A', marginBottom:28 }}>
+        <div style={{ fontSize:13, color:'#71717A', marginBottom:24 }}>
           העמוד הזה מוגן
         </div>
 
-        {/* ── Biometric mode ────────────────────────────────── */}
-        {mode === 'biometric' && (
+        {loadError && (
           <>
-            {bioStatus === 'prompting' && (
-              <div style={{ fontSize:14, color:'#1A1A1A', marginBottom:24 }}>
-                ממתין לזיהוי...
-              </div>
-            )}
-
-            {(bioStatus === 'failed' || bioStatus === 'cancelled') && (
-              <>
-                {bioError && (
-                  <div style={{ fontSize:13, color:'#dc2626', marginBottom:18, fontWeight:500 }}>
-                    {bioError}
-                  </div>
-                )}
-                <button
-                  className="lock-btn-primary"
-                  onClick={() => { bioTriggeredRef.current = false; setBioStatus('idle'); }}
-                  style={{
-                    width:'100%',
-                    padding:'12px 20px', borderRadius:12, border:'none',
-                    background:'#1A1A1A', color:'#FFFFFF',
-                    fontSize:15, fontWeight:600, fontFamily:FONT,
-                    cursor:'pointer', marginBottom:12,
-                  }}>
-                  נסה Face ID / Touch ID שוב
-                </button>
-              </>
-            )}
-
-            {hasPinConfigured && (
-              <button
-                onClick={() => setMode('pin')}
-                style={{
-                  width:'100%',
-                  padding:'12px 20px', borderRadius:12,
-                  border:'1px solid rgba(0,0,0,0.12)',
-                  background:'transparent', color:'#1A1A1A',
-                  fontSize:15, fontWeight:600, fontFamily:FONT,
-                  cursor:'pointer', marginBottom:12,
-                }}>
-                כניסה עם PIN במקום
-              </button>
-            )}
+            <div style={{ fontSize:13, color:'#dc2626', marginBottom:18, fontWeight:500 }}>אין חיבור כרגע</div>
+            <button className="lock-btn-primary" onClick={loadMethods} style={{ width:'100%',
+              padding:'12px 20px', borderRadius:12,
+              border:'1px solid rgba(0,0,0,0.12)',
+              background:'transparent', color:'#1A1A1A',
+              fontSize:15, fontWeight:600, fontFamily:FONT,
+              cursor:'pointer', marginBottom:12, }}>נסה שוב</button>
           </>
         )}
 
-        {/* ── PIN mode ──────────────────────────────────────── */}
-        {mode === 'pin' && (
-          <>
-            {bioStatus === 'unsupported' && (
-              <div style={{ fontSize:12, color:'#71717A', marginBottom:16 }}>
-                הדפדפן הזה לא תומך בזיהוי ביומטרי
-              </div>
-            )}
-            {bioStatus === 'no-passkeys' && (
-              <div style={{ fontSize:12, color:'#71717A', marginBottom:16 }}>
-                לא רשום מכשיר ביומטרי בחשבון זה
-              </div>
-            )}
+        {canPin && (
+          <div style={{ marginBottom:20 }}>
+            <PinPad value={pin} onDigit={onDigit} onDelete={onDelete} length={PIN_LENGTH}
+              disabled={pinChecking} error={!!pinError} />
+            <div role="alert" style={{ fontSize:13, color:'#dc2626', fontWeight:500, minHeight:18, marginTop:14 }}>
+              {pinError}
+            </div>
+          </div>
+        )}
 
-            {!hasPinConfigured ? (
-              <div style={{ fontSize:13, color:'#dc2626', marginBottom:18 }}>
-                לא הוגדר PIN. עבור ל"פרופיל" להגדיר.
-              </div>
-            ) : (
-              <>
-                <div style={{ marginBottom:16 }}>
-                  <PinInput value={pin} onChange={setPin} length={PIN_LENGTH}
-                    autoFocus disabled={pinChecking} />
-                </div>
-                {pinError && (
-                  <div style={{ fontSize:13, color:'#dc2626', marginBottom:14, fontWeight:500 }}>
-                    {pinError}
-                  </div>
-                )}
-                {pinChecking && (
-                  <div style={{ fontSize:13, color:'#71717A', marginBottom:14 }}>
-                    בודק...
-                  </div>
-                )}
-              </>
-            )}
+        {bioError && (
+          <div style={{ fontSize:13, color:'#dc2626', marginBottom:14, fontWeight:500 }}>{bioError}</div>
+        )}
 
-            {/* Switch back to biometric, only if available */}
-            {bioStatus !== 'unsupported' && bioStatus !== 'no-passkeys' && (
-              <button
-                onClick={() => {
-                  setMode('biometric')
-                  setPin(''); setPinError('')
-                  bioTriggeredRef.current = false
-                  setBioStatus('idle')
-                }}
-                style={{
-                  width:'100%',
-                  padding:'12px 20px', borderRadius:12,
-                  border:'1px solid rgba(0,0,0,0.12)',
-                  background:'transparent', color:'#1A1A1A',
-                  fontSize:15, fontWeight:600, fontFamily:FONT,
-                  cursor:'pointer', marginBottom:12,
-                }}>
-                חזור לזיהוי ביומטרי
-              </button>
-            )}
-          </>
+        {canBio && (
+          <button
+            className="lock-btn-primary"
+            disabled={bioStatus === 'prompting'}
+            onClick={triggerBiometric}
+            style={{ width:'100%',
+              padding:'12px 20px', borderRadius:12,
+              border:'1px solid rgba(0,0,0,0.12)',
+              background:'transparent', color:'#1A1A1A',
+              fontSize:15, fontWeight:600, fontFamily:FONT,
+              cursor:'pointer', marginBottom:12, }}>
+            {bioStatus === 'prompting' ? 'ממתין לזיהוי...' : 'כניסה עם Face ID / Touch ID'}
+          </button>
+        )}
+
+        {!canPin && methods?.passkey && !supported && (
+          <div style={{ fontSize:13, color:'#dc2626', marginBottom:18 }}>
+            הדפדפן הזה לא תומך בזיהוי ביומטרי. אפשר להגדיר קוד PIN בפרופיל.
+          </div>
         )}
 
         {/* ── Back to home ─────────────────────────────────── */}

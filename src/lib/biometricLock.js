@@ -81,3 +81,19 @@ export function clearUnlock(route, userId) {
     // ignore
   }
 }
+
+// ─── אילו שיטות פתיחה מוגדרות למשתמש ────────────────────────────────
+// נשמר בדפדפן כדי שמסך הקוד יופיע מיד; מתעדכן ברקע בכל כניסה.
+const METHODS_PREFIX = 'barons_lock_methods_'
+
+export function readLockMethods(userId) {
+  try {
+    const m = JSON.parse(localStorage.getItem(METHODS_PREFIX + userId) || 'null')
+    // "אין שום שיטה" לא נשמר כתשובה סופית — תמיד שואלים שוב
+    return m && (m.pin || m.passkey) ? { pin: !!m.pin, passkey: !!m.passkey } : null
+  } catch { return null }
+}
+
+export function writeLockMethods(userId, methods) {
+  try { localStorage.setItem(METHODS_PREFIX + userId, JSON.stringify(methods)) } catch { /* ignore */ }
+}
