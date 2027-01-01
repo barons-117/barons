@@ -534,7 +534,7 @@ function IncomeSection({ assetId, income, partners, fx, onSave, readOnly }) {
       'split_by_ownership','is_active','notes','income_kind',
     ]
     const toInsert = rows.map(r => {
-      const row = {}
+      const row = { id: r.id || crypto.randomUUID() }   // מזהה קבוע, כדי שהחלוקות יישארו מחוברות
       // ריק → null, אבל false ו-0 נשמרים: split_by_ownership=false הוא בחירה, לא "ריק"
       ALLOWED.forEach(k => { if (k in r) row[k] = r[k] === '' || r[k] === undefined ? null : r[k] })
       row.asset_id = assetId
@@ -543,6 +543,13 @@ function IncomeSection({ assetId, income, partners, fx, onSave, readOnly }) {
     if (toInsert.length > 0) {
       const { error: err } = await supabase.from('asset_income').insert(toInsert)
       if (err) { console.error('income insert error:', err); setError(SAVE_FAILED); setSaving(false); return }
+    }
+    // מחיקת ההכנסות מוחקת גם את החלוקות המיוחדות שלהן (cascade) — מחזירים אותן
+    const splits = rows.flatMap((r, i) => (r.splits || []).map(({ entity, partner_name, percentage, fixed_amount }) =>
+      ({ income_id: toInsert[i].id, entity, partner_name, percentage, fixed_amount })))
+    if (splits.length > 0) {
+      const { error: err } = await supabase.from('asset_income_splits').insert(splits)
+      if (err) { console.error('splits insert error:', err); setError(SAVE_FAILED); setSaving(false); return }
     }
     setSaving(false)
     onSave()
@@ -1269,7 +1276,7 @@ export default function AssetDetail({ session }) {
     ] = await Promise.all([
       supabase.from('assets').select('*').eq('id', id).single(),
       supabase.from('asset_partners').select('*').eq('asset_id', id),
-      supabase.from('asset_income').select('*').eq('asset_id', id),
+      supabase.from('asset_income').select('*, splits:asset_income_splits(*)').eq('asset_id', id),
       supabase.from('asset_purchases').select('*').eq('asset_id', id).order('purchase_date'),
       supabase.from('asset_events').select('*').eq('asset_id', id).order('event_date', { ascending: false }),
       supabase.from('contacts').select('*').eq('asset_id', id),
