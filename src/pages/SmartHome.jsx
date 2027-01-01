@@ -12,19 +12,22 @@ const ROOM_MAP = {
   'Master Bathroom':'חדר אמבטיה ראשי',"Danielle's Room":'דניאל',
   "Daphna's Room":'דפנה','Guest Toilet':'שירותי אורחים',
   'Kids Bathroom':'חדר ילדים - אמבטיה','Laundry Room':'כביסה',
-  'All Rooms':'כל הבית','Building Gate':'שער הבניין'
+  'All Rooms':'כל הבית','Building Gate':'שער הבניין',
+  'Storage':'מחסן','Parking':'חניון'
 }
 
 const SYSTEMS = [
   { id:'net',     icon:'🌐', name:'Internet & WiFi',    desc:'רשת ביתית',              accent:'#0284c7', accentLight:'#e0f2fe' },
   { id:'apple',   icon:'', name:'Apple Ecosystem',    desc:'Apple Home · AirPlay',    accent:'#64748b', accentLight:'#f1f5f9' },
-  { id:'poe',     icon:'📷', name:'PoE Cameras',        desc:'מצלמות אבטחה',            accent:'#ea580c', accentLight:'#fff7ed' },
+  { id:'poe',     icon:'📷', name:'Cameras',            desc:'מצלמות ופעמון',           accent:'#ea580c', accentLight:'#fff7ed' },
   { id:'ha',      icon:'🏠', name:'Home Assistant',     desc:'מרכז אוטומציה',           accent:'#0891b2', accentLight:'#ecfeff' },
-  { id:'tuya',    icon:'🔌', name:'Tuya',               desc:'שקעים חכמים · LED',       accent:'#dc2626', accentLight:'#fef2f2' },
+  { id:'tuya',    icon:'🔌', name:'Tuya',               desc:'מגבות · LED · מנעול מחסן',    accent:'#dc2626', accentLight:'#fef2f2' },
   { id:'bond',    icon:'🌀', name:'Bond Bridge (RF)',   desc:'מאווררי תקרה · תריסים',  accent:'#7c3aed', accentLight:'#f5f3ff' },
-  { id:'ir',      icon:'📡', name:'BroadLink (IR)',     desc:'שלט אינפרא-אדום',         accent:'#e11d48', accentLight:'#fff1f2' },
+  { id:'ir',      icon:'📡', name:'BroadLink (IR / RF)', desc:'שלט אוניברסלי למזגנים ולתנורים',     accent:'#e11d48', accentLight:'#fff1f2' },
   { id:'wifi',    icon:'📶', name:'WiFi Devices',       desc:'מכשירי WiFi ישירים',      accent:'#059669', accentLight:'#ecfdf5' },
-  { id:'nuki',    icon:'🔐', name:'NUKI + Matter',      desc:'מנעול חכם',               accent:'#a21caf', accentLight:'#fdf4ff' },
+  { id:'nuki',    icon:'🔐', name:'NUKI + Matter',      desc:'מנעול · שקעים · מתגים · תאורה',       accent:'#a21caf', accentLight:'#fdf4ff' },
+  { id:'sensors', icon:'🔔', name:'חיישנים וכפתורים',   desc:'Aqara · Zigbee · Tuya',   accent:'#4d7c0f', accentLight:'#f7fee7' },
+  { id:'somfy',   icon:'☀️', name:'Somfy',              desc:'פרגולה',                  accent:'#be185d', accentLight:'#fdf2f8' },
   { id:'bticino', icon:'💡', name:'BTicino',            desc:'תאורה · תריסים · וילונות',accent:'#b45309', accentLight:'#fffbeb', wide:true },
 ]
 
@@ -33,45 +36,29 @@ const LEGEND = [
   { label:'Apple',        color:'#64748b' },
   { label:'Home Assistant',color:'#0891b2' },
   { label:'Bond (RF)',    color:'#7c3aed' },
-  { label:'BroadLink (IR)',color:'#e11d48' },
+  { label:'BroadLink (IR / RF)',color:'#e11d48' },
   { label:'Tuya',         color:'#dc2626' },
   { label:'BTicino',      color:'#b45309' },
-  { label:'PoE',          color:'#ea580c' },
+  { label:'מצלמות',       color:'#ea580c' },
   { label:'WiFi',         color:'#059669' },
   { label:'NUKI / Matter',color:'#a21caf' },
+  { label:'חיישנים וכפתורים',color:'#4d7c0f' },
+  { label:'Somfy',        color:'#be185d' },
 ]
 
 const TOPO_NODES = [
-  {icon:'🌐', name:'Partner Fiber', sub:'1000 / 250 Mbps'},
-  {icon:'📡', name:'Deco Mesh',     sub:'4 Nodes · WiFi 6'},
+  {icon:'🌐', name:'GoFiber', sub:'מודם סיב'},
+  {icon:'📡', name:'Deco Mesh',     sub:'5 נקודות · WiFi 7'},
   {icon:'🏠', name:'בית חכם',       sub:'כל המכשירים'},
 ]
 
-// כל room יכול להיות מורכב ממספר מלבנים (label='' על מלבנים נוספים)
-const FLOOR_ROOMS_RAW = [
-  { room:'Laundry Room',    label:'כביסה',          x:0.0943, y:0.0218, w:0.0922, h:0.0991 },
-  { room:'Kids Bathroom',   label:'אמבטיה\nילדים',  x:0.1906, y:0.0773, w:0.1432, h:0.1056 },
-  { room:'Kids Bathroom',   label:'',               x:0.2448, y:0.1828, w:0.0901, h:0.0826 },
-  { room:'Guest Toilet',    label:'שירותי\nאורחים', x:0.2453, y:0.2778, w:0.0859, h:0.0548 },
-  { room:"Daphna's Room",   label:'דפנה',            x:0.0255, y:0.1380, w:0.1542, h:0.1575 },
-  { room:"Danielle's Room", label:'דניאל',           x:0.0214, y:0.3102, w:0.1625, h:0.1510 },
-  { room:'Master Bathroom', label:'אמבטיה\nראשי',   x:0.0229, y:0.4742, w:0.1573, h:0.0684 },
-  { room:'Master Bedroom',  label:'חדר שינה\nראשי', x:0.0208, y:0.5550, w:0.1661, h:0.2400 },
-  { room:'Master Bedroom',  label:'',               x:0.1880, y:0.6139, w:0.0281, h:0.1799 },
-  { room:'Office',          label:'משרד',            x:0.2786, y:0.5791, w:0.0797, h:0.0324 },
-  { room:'Office',          label:'',               x:0.2234, y:0.6122, w:0.1344, h:0.1769 },
-  { room:'Hallway',         label:'מסדרון',          x:0.1917, y:0.1864, w:0.0495, h:0.4193 },
-  { room:'Hallway',         label:'',               x:0.2422, y:0.4919, w:0.1172, h:0.0837 },
-  { room:'Hallway',         label:'',               x:0.2432, y:0.5756, w:0.0292, h:0.0271 },
-  { room:'Entrance',        label:'כניסה',           x:0.3615, y:0.4158, w:0.0797, h:0.0814 },
-  { room:'Kitchen',         label:'מטבח',            x:0.4432, y:0.4069, w:0.2552, h:0.1581 },
-  { room:'Living Room',     label:'סלון',            x:0.3620, y:0.4989, w:0.0792, h:0.0666 },
-  { room:'Living Room',     label:'',               x:0.3630, y:0.5662, w:0.3365, h:0.2259 },
-  { room:'South Balcony',   label:'מרפסת\nדרום',    x:0.7135, y:0.4075, w:0.2547, h:0.2495 },
-  { room:'South Balcony',   label:'',               x:0.7135, y:0.6588, w:0.1073, h:0.1610 },
-  { room:'West Balcony',    label:'מרפסת\nמערב',    x:0.2974, y:0.8207, w:0.5234, h:0.1710 },
+// סדר כפתורי הסינון
+const ROOM_ORDER = [
+  'Entrance','Kitchen','Living Room','Hallway','Office',
+  'Master Bedroom','Master Bathroom',"Danielle's Room","Daphna's Room",
+  'Kids Bathroom','Guest Toilet','Laundry Room','South Balcony','West Balcony',
+  'Storage','Parking','Building Gate',
 ]
-const FLOOR_ROOM_KEYS = [...new Set(FLOOR_ROOMS_RAW.map(r => r.room))]
 
 // ── Styles ──────────────────────────────────────────────────────────────────
 const STYLE_ID = 'smarthome-v4-styles'
@@ -261,80 +248,6 @@ const CSS = `
     color: #fff;
     font-weight: 600;
     box-shadow: 0 2px 8px rgba(99,102,241,0.3);
-  }
-
-  /* ── Floor plan ── */
-  .sh-floor {
-    background: #fff;
-    border: 1px solid rgba(0,0,0,0.06);
-    border-radius: 16px;
-    padding: 20px 24px;
-    margin-bottom: 24px;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.03);
-    animation: sh-up 0.5s 0.25s var(--ease) both;
-  }
-  .sh-fp-wrap {
-    position: relative;
-    display: inline-block;
-    width: 100%;
-    user-select: none;
-  }
-  .sh-fp-wrap img {
-    display: block;
-    width: 100%;
-    height: auto;
-    border-radius: 8px;
-  }
-  .sh-fp-zone {
-    position: absolute;
-    background: transparent;
-    border: 2px solid transparent;
-    cursor: pointer;
-    border-radius: 2px;
-    transition: background 0.18s, border-color 0.18s;
-  }
-  .sh-fp-zone.sh-fp-hover {
-    background: rgba(99,102,241,0.22);
-    border-color: rgba(99,102,241,0.7);
-  }
-  .sh-fp-zone.sh-fp-active {
-    background: rgba(99,102,241,0.35);
-    border-color: #4f46e5;
-  }
-  .sh-fp-zone.sh-fp-inactive {
-    background: rgba(0,0,0,0.22);
-  }
-  .sh-fp-label {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-size: 10px;
-    font-weight: 800;
-    color: #fff;
-    text-shadow: 0 1px 4px rgba(0,0,0,0.9), 0 0 10px rgba(0,0,0,0.7);
-    text-align: center;
-    white-space: pre-line;
-    line-height: 1.25;
-    pointer-events: none;
-  }
-  .sh-fp-badge {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    min-width: 17px;
-    height: 17px;
-    border-radius: 9px;
-    background: rgba(255,255,255,0.95);
-    color: #4f46e5;
-    font-size: 9px;
-    font-weight: 800;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-    pointer-events: none;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
   }
 
   /* ── Cards grid ── */
@@ -615,7 +528,7 @@ const CSS = `
 
 // ── Sub-components ───────────────────────────────────────────────────────────
 
-function Hero({ totalDevices }) {
+function Hero({ totalDevices, totalRooms }) {
   return (
     <div className="sh-hero">
       <div className="sh-hero-text">
@@ -626,8 +539,8 @@ function Hero({ totalDevices }) {
       <div className="sh-stats">
         <div className="sh-stat"><div className="sh-stat-num">{totalDevices}</div><div className="sh-stat-label">מכשירים</div></div>
         <div className="sh-stat"><div className="sh-stat-num">{SYSTEMS.length}</div><div className="sh-stat-label">מערכות</div></div>
-        <div className="sh-stat"><div className="sh-stat-num">{FLOOR_ROOM_KEYS.length}</div><div className="sh-stat-label">חדרים</div></div>
-        <div className="sh-stat"><div className="sh-stat-num">1G</div><div className="sh-stat-label">סיב</div></div>
+        <div className="sh-stat"><div className="sh-stat-num">{totalRooms}</div><div className="sh-stat-label">חדרים</div></div>
+        <div className="sh-stat"><div className="sh-stat-num">7</div><div className="sh-stat-label">WiFi</div></div>
       </div>
     </div>
   )
@@ -657,56 +570,13 @@ function FilterBar({ activeRoom, onToggle, orderedRooms }) {
   return (
     <div className="sh-filters">
       <span className="sh-filter-label">סנן לפי חדר:</span>
-      <div className={`sh-pill${!activeRoom ? ' active' : ''}`} onClick={() => onToggle('')}>הכל</div>
+      <div className={`sh-pill${!activeRoom ? ' active' : ''}`} onClick={() => onToggle('')}>כל הבית</div>
       {orderedRooms.map(room => (
         <div key={room}
           className={`sh-pill${activeRoom === room ? ' active' : ''}`}
           onClick={() => onToggle(room)}
         >{ROOM_MAP[room] || room}</div>
       ))}
-    </div>
-  )
-}
-
-function FloorPlan({ activeRoom, onToggle, roomDevCount }) {
-  const [hoveredRoom, setHoveredRoom] = useState(null)
-
-  return (
-    <div className="sh-floor">
-      <div className="sh-section-title">מפת הבית — לחצו על חדר לסינון</div>
-      <div className="sh-fp-wrap">
-        <img src="/floorplan.png" alt="מפת הבית" draggable={false} />
-        {FLOOR_ROOMS_RAW.map((r, i) => {
-          const isActive   = activeRoom === r.room
-          const isInactive = activeRoom && activeRoom !== r.room
-          const isHovered  = hoveredRoom === r.room && !isActive
-          const cnt = r.label ? (roomDevCount[r.room] || 0) : 0
-          return (
-            <div
-              key={i}
-              className={
-                'sh-fp-zone' +
-                (isActive  ? ' sh-fp-active'   : '') +
-                (isInactive ? ' sh-fp-inactive' : '') +
-                (isHovered  ? ' sh-fp-hover'    : '')
-              }
-              style={{
-                left:   (r.x * 100) + '%',
-                top:    (r.y * 100) + '%',
-                width:  (r.w * 100) + '%',
-                height: (r.h * 100) + '%',
-              }}
-              onClick={() => onToggle(r.room)}
-              onMouseEnter={() => setHoveredRoom(r.room)}
-              onMouseLeave={() => setHoveredRoom(null)}
-              title={r.room}
-            >
-              {r.label && <span className="sh-fp-label">{r.label}</span>}
-              {r.label && cnt > 0 && <span className="sh-fp-badge">{cnt}</span>}
-            </div>
-          )
-        })}
-      </div>
     </div>
   )
 }
@@ -826,7 +696,7 @@ function EditModal({ sys, devices, onClose, onSave }) {
 function SystemCard({ sys, devices, activeRoom, delay, onEdit }) {
   // devices for this system from DB
   const visibleDevices = activeRoom
-    ? devices.filter(d => d.room === activeRoom || d.room === 'All Rooms')
+    ? devices.filter(d => d.room === activeRoom)
     : devices
 
   // hide the whole card when filtering and no devices match
@@ -846,7 +716,7 @@ function SystemCard({ sys, devices, activeRoom, delay, onEdit }) {
           <div className="sh-card-desc">{sys.desc}</div>
         </div>
         <div className="sh-card-actions">
-          <div className="sh-card-count">{devices.length}</div>
+          <div className="sh-card-count">{visibleDevices.length}</div>
           <button className="sh-edit-btn" onClick={() => onEdit(sys)} title="ערוך">✏️</button>
         </div>
       </div>
@@ -920,17 +790,10 @@ export default function SmartHome({ session }) {
     [devicesBySystem]
   )
 
-  const roomDevCount = useMemo(() => {
-    const c = {}
-    Object.values(devicesBySystem).flat().forEach(d => {
-      c[d.room] = (c[d.room] || 0) + 1
-    })
-    return c
-  }, [devicesBySystem])
-
   const orderedRooms = useMemo(() => {
-    const allRooms = [...new Set(Object.values(devicesBySystem).flat().map(d => d.room))]
-    return [...FLOOR_ROOM_KEYS.filter(r => allRooms.includes(r)), ...allRooms.filter(r => !FLOOR_ROOM_KEYS.includes(r))]
+    const used = new Set(Object.values(devicesBySystem).flat().map(d => d.room))
+    used.delete('All Rooms') // "כל הבית" הוא ברירת המחדל של הסינון
+    return [...ROOM_ORDER.filter(r => used.has(r)), ...[...used].filter(r => !ROOM_ORDER.includes(r))]
   }, [devicesBySystem])
 
   const toggleRoom = (room) => setActiveRoom(prev => prev === room ? '' : room)
@@ -939,7 +802,7 @@ export default function SmartHome({ session }) {
     <div className="sh" dir="rtl">
       <BaronsHeader session={session} title="בית חכם" subtitle="HOME117 Smart Home" />
       <div className="sh-inner">
-        <Hero totalDevices={totalDevices} />
+        <Hero totalDevices={totalDevices} totalRooms={orderedRooms.length} />
         <Topology />
 
         {/* Legend */}
@@ -961,7 +824,6 @@ export default function SmartHome({ session }) {
         ) : (
           <>
             <FilterBar activeRoom={activeRoom} onToggle={toggleRoom} orderedRooms={orderedRooms} />
-            <FloorPlan activeRoom={activeRoom} onToggle={toggleRoom} roomDevCount={roomDevCount} />
 
             <div className="sh-grid">
               {SYSTEMS.map((sys, i) => (
@@ -980,7 +842,7 @@ export default function SmartHome({ session }) {
 
         <footer className="sh-footer">
           <div><span className="sh-footer-dot" />HOME117 Smart Home · Architecture Map</div>
-          <div>Partner Fiber 1000/250 · tp-link Deco Mesh · Apple Home</div>
+          <div>GoFiber · tp-link Deco Mesh · Apple Home</div>
         </footer>
       </div>
 
