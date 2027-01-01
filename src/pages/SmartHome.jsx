@@ -1,859 +1,525 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import BaronsHeader from './BaronsHeader'
 
 const FONT = "'Open Sans Hebrew','Open Sans',Arial,sans-serif"
+const TABLE = 'smart_home_devices'
 
-// ── Static data (system metadata — doesn't change) ──────────────────────────
-const ROOM_MAP = {
-  'Entrance':'כניסה','Kitchen':'מטבח','Living Room':'סלון',
-  'South Balcony':'מרפסת דרום','West Balcony':'מרפסת מערב',
-  'Hallway':'מסדרון','Office':'משרד','Master Bedroom':'חדר שינה ראשי',
-  'Master Bathroom':'חדר אמבטיה ראשי',"Danielle's Room":'דניאל',
-  "Daphna's Room":'דפנה','Guest Toilet':'שירותי אורחים',
-  'Kids Bathroom':'חדר ילדים - אמבטיה','Laundry Room':'כביסה',
-  'All Rooms':'כל הבית','Building Gate':'שער הבניין',
-  'Storage':'מחסן','Parking':'חניון'
+// ── חדרים, לפי סדר ההצגה ─────────────────────────────────────────────────────
+const ROOMS = [
+  ['Entrance', 'כניסה'],
+  ['Kitchen', 'מטבח'],
+  ['Living Room', 'סלון'],
+  ['Hallway', 'מסדרון'],
+  ['Office', 'משרד'],
+  ['Master Bedroom', 'חדר שינה ראשי'],
+  ['Master Bathroom', 'אמבטיית הורים'],
+  ["Danielle's Room", 'דניאל'],
+  ["Daphna's Room", 'דפנה'],
+  ['Kids Bathroom', 'אמבטיית ילדים'],
+  ['Guest Toilet', 'שירותי אורחים'],
+  ['Laundry Room', 'כביסה'],
+  ['South Balcony', 'מרפסת דרום'],
+  ['West Balcony', 'מרפסת מערב'],
+  ['Storage', 'מחסן'],
+  ['Parking', 'חניון'],
+  ['Building Gate', 'שער הבניין'],
+  ['All Rooms', 'בכל הבית'],
+]
+const ROOM_HE = Object.fromEntries(ROOMS)
+const ROOM_KEYS = ROOMS.map(r => r[0])
+
+// ── מערכות ───────────────────────────────────────────────────────────────────
+const SYSTEMS = [
+  ['bticino', 'BTicino', 'תאורה, תריסים ווילונות'],
+  ['nuki', 'Matter', 'מנעול, שקעים, מתגים ותאורה'],
+  ['sensors', 'חיישנים וכפתורים', 'Aqara, Zigbee ו-Tuya'],
+  ['poe', 'מצלמות', 'מצלמות אבטחה ופעמון'],
+  ['ir', 'BroadLink', 'שלט אוניברסלי, IR ו-RF'],
+  ['bond', 'Bond', 'מאווררי תקרה והצללה, RF'],
+  ['somfy', 'Somfy', 'פרגולה'],
+  ['tuya', 'Tuya', 'מגבות, לד ומנעול המחסן'],
+  ['wifi', 'WiFi', 'מכשירים שמחוברים ישירות לרשת'],
+  ['apple', 'Apple', 'Apple Home ו-AirPlay'],
+  ['ha', 'Home Assistant', 'מרכז האוטומציה'],
+  ['net', 'רשת', 'אינטרנט ו-Deco'],
+]
+const SYSTEM_NAME = Object.fromEntries(SYSTEMS.map(s => [s[0], s[1]]))
+const SYSTEM_KEYS = SYSTEMS.map(s => s[0])
+
+// ── סוג המכשיר — נגזר מהשם, קובע אייקון ומקבץ מכשירים דומים ──────────────────
+// הסדר חשוב: ההתאמה הראשונה קובעת
+const KIND_RULES = [
+  ['plug', /שקע|plug|POE Master/i],
+  ['button', /כפתור|מתג אלחוטי/],
+  ['sensor', /חיישן|גלאי|סירנה/],
+  ['hub', /gateway|bridge|\bhub\b|M100|tahoma|ginnie|shelly/i],
+  ['camera', /מצלמ|\bcam\b|G5 Pro|doorbell/i],
+  ['lock', /מנעול|nuki|\block\b/i],
+  ['gate', /\bgate\b|שער/i],
+  ['remote', /broadlink/i],
+  ['shade', /shutter|curtain|shade|תריס|וילון|פרגולה/i],
+  ['light', /light|\bled\b|lamp|fixtures|מנורה|תאורת|לד/i],
+  ['fan', /\bfan\b|מאוורר/i],
+  ['heat', /heater|warmer|תנור/i],
+  ['water', /jacuzzi|ג.?קוזי|השקיה|דוד|boiler/i],
+  ['audio', /homepod|wiim|speaker/i],
+  ['tv', /טלוויז|\btv\b/i],
+  ['vacuum', /qrevo|roborock|שואב/i],
+  ['printer', /מדפסת|printer/i],
+]
+const KIND_ORDER = ['light', 'shade', 'fan', 'heat', 'remote', 'plug', 'water', 'lock', 'gate', 'camera', 'sensor', 'button', 'tv', 'audio', 'vacuum', 'printer', 'hub', 'net', 'other']
+
+function kindOf(d) {
+  if (d.system_id === 'net') return 'net'
+  const hit = KIND_RULES.find(([, re]) => re.test(d.name))
+  return hit ? hit[0] : 'other'
 }
 
-const SYSTEMS = [
-  { id:'net',     icon:'🌐', name:'Internet & WiFi',    desc:'רשת ביתית',              accent:'#0284c7', accentLight:'#e0f2fe' },
-  { id:'apple',   icon:'', name:'Apple Ecosystem',    desc:'Apple Home · AirPlay',    accent:'#64748b', accentLight:'#f1f5f9' },
-  { id:'poe',     icon:'📷', name:'Cameras',            desc:'מצלמות ופעמון',           accent:'#ea580c', accentLight:'#fff7ed' },
-  { id:'ha',      icon:'🏠', name:'Home Assistant',     desc:'מרכז אוטומציה',           accent:'#0891b2', accentLight:'#ecfeff' },
-  { id:'tuya',    icon:'🔌', name:'Tuya',               desc:'מגבות · LED · מנעול מחסן',    accent:'#dc2626', accentLight:'#fef2f2' },
-  { id:'bond',    icon:'🌀', name:'Bond Bridge (RF)',   desc:'מאווררי תקרה · תריסים',  accent:'#7c3aed', accentLight:'#f5f3ff' },
-  { id:'ir',      icon:'📡', name:'BroadLink (IR / RF)', desc:'שלט אוניברסלי למזגנים ולתנורים',     accent:'#e11d48', accentLight:'#fff1f2' },
-  { id:'wifi',    icon:'📶', name:'WiFi Devices',       desc:'מכשירי WiFi ישירים',      accent:'#059669', accentLight:'#ecfdf5' },
-  { id:'nuki',    icon:'🔐', name:'NUKI + Matter',      desc:'מנעול · שקעים · מתגים · תאורה',       accent:'#a21caf', accentLight:'#fdf4ff' },
-  { id:'sensors', icon:'🔔', name:'חיישנים וכפתורים',   desc:'Aqara · Zigbee · Tuya',   accent:'#4d7c0f', accentLight:'#f7fee7' },
-  { id:'somfy',   icon:'☀️', name:'Somfy',              desc:'פרגולה',                  accent:'#be185d', accentLight:'#fdf2f8' },
-  { id:'bticino', icon:'💡', name:'BTicino',            desc:'תאורה · תריסים · וילונות',accent:'#b45309', accentLight:'#fffbeb', wide:true },
-]
+const ICONS = {
+  light: <><path d="M9 18h6M10 21h4" /><path d="M8.5 14.5a6 6 0 1 1 7 0c-.6.5-1 1.200-1 2v.5h-5v-.5c0-.8-.4-1.500-1-2Z" /></>,
+  shade: <><path d="M3 4h18M5 4v13h14V4" /><path d="M5 8.300h14M5 12.700h14M12 17v3" /></>,
+  fan: <><circle cx="12" cy="12" r="1.800" /><path d="M12 10.200C10 7 11 3 14 3s3.500 4-.6 7.600M13.600 12.900c3.800-.1 6.800 2.700 5.300 5.300s-5.200 1.100-6.300-4.300M10.400 12.900C8.600 16.300 4.700 17.500 3.200 14.900S5.600 10 10.700 11.100" /></>,
+  heat: <path d="M7 4c-2 2.700 2 5.300 0 8s2 5.300 0 8M12.500 4c-2 2.700 2 5.300 0 8s2 5.300 0 8M18 4c-2 2.700 2 5.300 0 8s2 5.300 0 8" />,
+  remote: <><rect x="7" y="9" width="10" height="12" rx="2.500" /><path d="M12 13v.01M10 17h4M8.500 6a5 5 0 0 1 7 0M6 3.500a8.500 8.500 0 0 1 12 0" /></>,
+  plug: <><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M9.500 10v3M14.500 10v3" /></>,
+  water: <path d="M12 3s6.500 6.600 6.500 11.200a6.500 6.500 0 0 1-13 0C5.500 9.600 12 3 12 3Z" />,
+  lock: <><rect x="5" y="11" width="14" height="10" rx="2.500" /><path d="M8 11V7.500a4 4 0 0 1 8 0V11M12 15v2" /></>,
+  gate: <path d="M4 21V5M20 21V5M4 9h16M4 17h16M9.300 9v8M14.700 9v8" />,
+  camera: <><path d="M3 8.500 16 5l2 7-13 3.500Z" /><path d="m17.300 9.500 3.700-1M9 14.500l1 4.500H4M4 16v5" /></>,
+  sensor: <><circle cx="12" cy="12" r="2" /><path d="M8 16a5.700 5.700 0 0 1 0-8M16 8a5.700 5.700 0 0 1 0 8M5 19a9.900 9.900 0 0 1 0-14M19 5a9.900 9.900 0 0 1 0 14" /></>,
+  button: <><rect x="4" y="4" width="16" height="16" rx="4" /><circle cx="12" cy="12" r="3.500" /></>,
+  tv: <><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8" /></>,
+  audio: <><rect x="6" y="3" width="12" height="18" rx="3" /><circle cx="12" cy="14" r="3" /><path d="M12 7v.01" /></>,
+  vacuum: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="9" r="2.500" /><path d="M5 16.500h14" /></>,
+  printer: <><path d="M7 9V3h10v6M7 18H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3" /><path d="M7 14h10v7H7z" /></>,
+  hub: <><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 16.500v.01M11 16.500v.01M8 13V8M16 13V8M12 13V4" /></>,
+  net: <path d="M12 19v.01M8.500 15.500a5 5 0 0 1 7 0M5.500 12a9.300 9.300 0 0 1 13 0M2.500 8.500a13.500 13.500 0 0 1 19 0" />,
+  other: <rect x="5" y="5" width="14" height="14" rx="3" />,
+}
 
-const LEGEND = [
-  { label:'רשת',          color:'#0284c7' },
-  { label:'Apple',        color:'#64748b' },
-  { label:'Home Assistant',color:'#0891b2' },
-  { label:'Bond (RF)',    color:'#7c3aed' },
-  { label:'BroadLink (IR / RF)',color:'#e11d48' },
-  { label:'Tuya',         color:'#dc2626' },
-  { label:'BTicino',      color:'#b45309' },
-  { label:'מצלמות',       color:'#ea580c' },
-  { label:'WiFi',         color:'#059669' },
-  { label:'NUKI / Matter',color:'#a21caf' },
-  { label:'חיישנים וכפתורים',color:'#4d7c0f' },
-  { label:'Somfy',        color:'#be185d' },
-]
+function Icon({ kind }) {
+  return (
+    <svg className="sm-icon" viewBox="0 0 24 24" width="26" height="26" fill="none"
+      stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[kind] || ICONS.other}
+    </svg>
+  )
+}
 
-const TOPO_NODES = [
-  {icon:'🌐', name:'GoFiber', sub:'מודם סיב'},
-  {icon:'📡', name:'Deco Mesh',     sub:'5 נקודות · WiFi 7'},
-  {icon:'🏠', name:'בית חכם',       sub:'כל המכשירים'},
-]
+const countText = n => (n === 1 ? 'מכשיר אחד' : `${n} מכשירים`)
 
-// סדר כפתורי הסינון
-const ROOM_ORDER = [
-  'Entrance','Kitchen','Living Room','Hallway','Office',
-  'Master Bedroom','Master Bathroom',"Danielle's Room","Daphna's Room",
-  'Kids Bathroom','Guest Toilet','Laundry Room','South Balcony','West Balcony',
-  'Storage','Parking','Building Gate',
-]
-
-// ── Styles ──────────────────────────────────────────────────────────────────
-const STYLE_ID = 'smarthome-v4-styles'
+// ── Styles ───────────────────────────────────────────────────────────────────
+// פלטה: קיר #E6EAED · לבן · כחול-לילה #0B1628 · טקסט משני #3A4856 · נורית #F5A524
+const STYLE_ID = 'smarthome-v5-styles'
 const CSS = `
-  .sh {
-    --ease: cubic-bezier(0.23, 1, 0.32, 1);
-    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-    font-family: ${FONT};
-    background: linear-gradient(160deg, #f0f4ff 0%, #faf8ff 40%, #f0fffe 100%);
-    min-height: 100vh;
-    color: #1e293b;
-  }
-  .sh-inner {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 0 20px 64px;
-  }
+.sm {
+  --wall: #e6eaed;
+  --plate: #ffffff;
+  --ink: #0b1628;
+  --ink-2: #3a4856;
+  --line: #c2cbd3;
+  --line-strong: #6f7d8a;
+  --lamp: #f5a524;
+  --danger: #a61b1b;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  min-height: 100dvh;
+  background: var(--wall);
+  color: var(--ink);
+  font-family: ${FONT};
+  font-size: 17px;
+  line-height: 1.45;
+}
+.sm button, .sm input, .sm select { font: inherit; color: inherit; }
+.sm button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sm :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.sm-in { max-width: 1240px; margin: 0 auto; padding: 36px 32px 88px; }
 
-  /* ── Hero ── */
-  .sh-hero {
-    background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 60%, #1a1a2e 100%);
-    border-radius: 20px;
-    padding: 32px 36px;
-    margin-bottom: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    color: #fff;
-    position: relative;
-    overflow: hidden;
-    animation: sh-hero-in 0.7s var(--ease) both;
-  }
-  .sh-hero::before {
-    content: '';
-    position: absolute;
-    top: -60%; right: -10%;
-    width: 400px; height: 400px;
-    background: radial-gradient(circle, rgba(56,189,248,0.12) 0%, transparent 70%);
-    pointer-events: none;
-  }
-  .sh-hero::after {
-    content: '';
-    position: absolute;
-    bottom: -40%; left: 10%;
-    width: 300px; height: 300px;
-    background: radial-gradient(circle, rgba(139,92,246,0.08) 0%, transparent 70%);
-    pointer-events: none;
-  }
-  @keyframes sh-hero-in {
-    from { opacity: 0; transform: translateY(-16px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
-  .sh-hero-text { position: relative; z-index: 1; }
-  .sh-hero-badge {
-    display: inline-block;
-    background: rgba(56,189,248,0.15);
-    border: 1px solid rgba(56,189,248,0.3);
-    border-radius: 8px;
-    padding: 4px 14px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 2px;
-    color: #38bdf8;
-    margin-bottom: 12px;
-  }
-  .sh-hero h1 {
-    font-size: clamp(24px, 3.5vw, 34px);
-    font-weight: 800;
-    line-height: 1.2;
-    margin: 0 0 6px;
-  }
-  .sh-hero h1 span { color: #38bdf8; }
-  .sh-hero-sub { font-size: 13px; color: #94a3b8; margin: 0; }
-  .sh-stats {
-    position: relative; z-index: 1;
-    display: flex; gap: 24px;
-  }
-  .sh-stat { text-align: center; }
-  .sh-stat-num {
-    font-size: 28px; font-weight: 800;
-    background: linear-gradient(135deg, #38bdf8, #818cf8);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-  .sh-stat-label { font-size: 11px; color: #94a3b8; letter-spacing: 0.5px; margin-top: 2px; }
+/* ── Top ── */
+.sm-top { display: grid; grid-template-columns: 1fr auto; gap: 20px 32px; align-items: end; margin-bottom: 28px; }
+.sm-top h1 { font-size: clamp(30px, 4vw, 44px); font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
+.sm-tools { display: flex; gap: 10px; }
+.sm-search { position: relative; }
+.sm-search svg { position: absolute; inset-inline-start: 15px; top: 14px; pointer-events: none; }
+.sm-search input {
+  width: 300px; height: 52px; padding-inline: 48px 16px;
+  background: var(--plate); border: 1.5px solid var(--line-strong); border-radius: 10px; font-size: 17px;
+}
+.sm-search input::placeholder { color: var(--ink-2); opacity: 1; }
+.sm .sm-btn {
+  height: 52px; padding: 0 22px; border-radius: 10px; border: 1.5px solid var(--ink);
+  background: var(--ink); color: #fff; font-weight: 700; white-space: nowrap;
+  transition: transform 140ms var(--ease);
+}
+.sm .sm-btn:active { transform: scale(0.97); }
+.sm .sm-btn:disabled { opacity: 0.55; cursor: default; }
+.sm .sm-btn.ghost { background: transparent; color: var(--ink); }
+.sm .sm-btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.sm .sm-btn.danger.armed { background: var(--danger); color: #fff; }
 
-  /* ── Section titles ── */
-  .sh-section-title {
-    font-size: 13px;
-    font-weight: 700;
-    color: #64748b;
-    letter-spacing: 0.5px;
-    margin-bottom: 14px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .sh-section-title::before {
-    content: '';
-    width: 3px; height: 16px;
-    border-radius: 2px;
-    background: linear-gradient(180deg, #38bdf8, #818cf8);
-  }
+/* ── Switch wall: each room is a rocker with a pilot lamp ── */
+.sm-wall { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; padding: 3px; background: #aeb9c3; border-radius: 14px; }
+.sm .sm-switch {
+  display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 8px;
+  min-height: 84px; padding: 13px 15px 11px; text-align: start;
+  background: linear-gradient(180deg, #fff 0 50%, #f1f4f6 50% 100%);
+  border: 0; border-radius: 5px; font-weight: 700; font-size: 17px; line-height: 1.25;
+  transition: background-color 160ms var(--ease);
+}
+.sm .sm-switch:first-child { border-start-start-radius: 11px; }
+.sm-switch-n { grid-column: 1 / -1; align-self: end; font-size: 16px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sm-lamp { width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: #c9d1d8; transition: background-color 160ms, box-shadow 160ms; }
+.sm .sm-switch[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.sm-switch[aria-pressed="true"] .sm-switch-n { color: #dbe2e9; }
+.sm-switch[aria-pressed="true"] .sm-lamp { background: var(--lamp); box-shadow: 0 0 0 4px rgba(245,165,36,.28); }
+.sm-switch:focus-visible { position: relative; z-index: 1; }
+@media (hover: hover) {
+  .sm .sm-switch[aria-pressed="false"]:hover { background: #fff; }
+  .sm .sm-row:hover { background: var(--wall); }
+}
 
-  /* ── Topology ── */
-  .sh-topo {
-    background: #fff;
-    border: 1px solid rgba(0,0,0,0.06);
-    border-radius: 16px;
-    padding: 20px 28px;
-    margin-bottom: 20px;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.03);
-    animation: sh-up 0.5s 0.1s var(--ease) both;
-  }
-  @keyframes sh-up {
-    from { opacity: 0; transform: translateY(14px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
-  .sh-topo-flow {
-    display: flex; align-items: center; justify-content: center;
-    flex-wrap: wrap; gap: 0;
-  }
-  .sh-topo-node {
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    padding: 14px 22px;
-    background: #f8fafc;
-    border: 1px solid rgba(0,0,0,0.06);
-    border-radius: 12px;
-    min-width: 120px;
-    text-align: center;
-    transition: all 0.3s var(--ease);
-  }
-  .sh-topo-node:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 6px 20px rgba(0,0,0,0.06);
-    border-color: #38bdf8;
-  }
-  .sh-topo-icon { font-size: 24px; }
-  .sh-topo-name { font-size: 13px; font-weight: 700; color: #1e293b; }
-  .sh-topo-sub  { font-size: 11px; color: #94a3b8; }
-  .sh-topo-arrow {
-    padding: 0 14px; font-size: 20px; color: #cbd5e1;
-    display: flex; align-items: center;
-  }
+/* ── Results ── */
+.sm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin: 36px 0 14px; scroll-margin-top: 90px; }
+.sm-bar p { font-size: 20px; font-weight: 700; }
+.sm-seg { display: inline-flex; padding: 3px; background: #cdd5dc; border-radius: 10px; }
+.sm .sm-seg button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: transparent; font-weight: 600; font-size: 16px; }
+.sm .sm-seg button[aria-pressed="true"] { background: var(--plate); font-weight: 700; }
 
-  /* ── Legend ── */
-  .sh-legend {
-    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
-    margin-bottom: 20px;
-    padding: 14px 20px;
-    background: #fff;
-    border: 1px solid rgba(0,0,0,0.06);
-    border-radius: 14px;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.03);
-    animation: sh-up 0.5s 0.15s var(--ease) both;
-  }
-  .sh-legend-label { font-size: 12px; font-weight: 700; color: #64748b; margin-left: 8px; }
-  .sh-legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #475569; }
-  .sh-legend-dot  { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.sm-sheet { background: var(--plate); border-radius: 14px; padding: 0 32px; }
+.sm-group { display: grid; grid-template-columns: 230px 1fr; gap: 8px 32px; padding: 26px 0 22px; border-top: 1.5px solid var(--line); }
+.sm-group:first-child { border-top: 0; }
+.sm-group-head { align-self: start; position: sticky; top: 92px; padding-top: 8px; }
+.sm-group-head h2 { font-size: 24px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; }
+.sm-group-head p { margin-top: 4px; color: var(--ink-2); font-size: 16px; }
+.sm-list { list-style: none; display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+.sm-group.solo { grid-template-columns: 1fr; }
+.sm-group.solo .sm-list { grid-template-columns: repeat(3, 1fr); }
+.sm .sm-row {
+  display: grid; grid-template-columns: 26px 1fr; gap: 14px; align-items: center;
+  width: 100%; min-height: 62px; padding: 8px 10px; text-align: start;
+  background: transparent; border: 0; border-radius: 8px;
+}
+.sm-icon { flex-shrink: 0; }
+.sm-row-name { display: block; text-align: right; font-weight: 600; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.sm-row-sub { display: block; color: var(--ink-2); font-size: 15px; }
 
-  /* ── Filter pills ── */
-  .sh-filters {
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-    margin-bottom: 20px;
-    animation: sh-up 0.5s 0.2s var(--ease) both;
-  }
-  .sh-filter-label { font-size: 12px; font-weight: 700; color: #64748b; margin-left: 8px; }
-  .sh-pill {
-    padding: 6px 16px;
-    border-radius: 100px;
-    border: 1px solid rgba(0,0,0,0.08);
-    background: #fff;
-    color: #64748b;
-    font-size: 12px;
-    font-family: ${FONT};
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.25s var(--ease);
-    user-select: none;
-  }
-  .sh-pill:hover  { border-color: #818cf8; color: #4f46e5; background: #f5f3ff; }
-  .sh-pill:active { transform: scale(0.96); }
-  .sh-pill.active {
-    background: linear-gradient(135deg, #4f46e5, #6366f1);
-    border-color: transparent;
-    color: #fff;
-    font-weight: 600;
-    box-shadow: 0 2px 8px rgba(99,102,241,0.3);
-  }
+/* ── Network path ── */
+.sm-net { margin-top: 44px; }
+.sm-net h2 { font-size: 24px; font-weight: 800; margin-bottom: 14px; }
+.sm-net-path { display: grid; grid-template-columns: auto 56px auto 56px 1fr; align-items: center; }
+.sm-net-node { background: var(--plate); border-radius: 10px; padding: 14px 18px; }
+.sm-net-node b { display: block; font-size: 17px; font-weight: 700; }
+.sm-net-node span { color: var(--ink-2); font-size: 15px; }
+.sm-net-wire { height: 3px; background: var(--ink); }
+.sm-net-ends { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding-inline-start: 14px; border-inline-start: 3px solid var(--ink); }
 
-  /* ── Cards grid ── */
-  .sh-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 16px;
-  }
+/* ── Empty / error / loading ── */
+.sm-note { padding: 44px 0; display: grid; gap: 16px; justify-items: start; }
+.sm-note p { font-size: 19px; font-weight: 600; }
+.sm-skel { padding: 26px 0; display: grid; gap: 12px; }
+.sm-skel i { height: 48px; border-radius: 8px; background: #e1e6ea; animation: sm-pulse 1.400s ease-in-out infinite; }
+@keyframes sm-pulse { 50% { opacity: .5; } }
 
-  /* ── System card ── */
-  .sh-card {
-    background: #fff;
-    border: 1px solid rgba(0,0,0,0.06);
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.03);
-    transition: all 0.35s var(--ease);
-    animation: sh-card-in 0.5s var(--ease) both;
-  }
-  @keyframes sh-card-in {
-    from { opacity: 0; transform: translateY(16px) scale(0.98); }
-    to   { opacity: 1; transform: translateY(0) scale(1); }
-  }
-  .sh-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 40px rgba(0,0,0,0.08);
-  }
-  .sh-card.hidden { display: none; }
-  .sh-card.wide   { grid-column: span 2; }
-  @media (max-width: 720px) { .sh-card.wide { grid-column: span 1; } }
+/* ── Dialog ── */
+.sm-dialog {
+  margin: auto; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto;
+  padding: 28px; border: 0; border-radius: 16px; background: var(--plate); color: var(--ink);
+}
+.sm-dialog::backdrop { background: rgba(11,22,40,.62); }
+.sm-dialog form { display: grid; gap: 18px; }
+.sm-dialog h2 { font-size: 26px; font-weight: 800; }
+.sm-field { display: grid; gap: 6px; font-weight: 700; font-size: 16px; }
+.sm .sm-field input, .sm .sm-field select {
+  width: 100%; height: 50px; padding: 0 14px; background: #fff; font-weight: 400; font-size: 17px;
+  border: 1.5px solid var(--line-strong); border-radius: 10px;
+}
+.sm-err { color: var(--danger); font-weight: 600; }
+.sm-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.sm-actions .danger { margin-inline-start: auto; }
 
-  .sh-card-header {
-    padding: 16px 20px 14px;
-    display: flex; align-items: center; gap: 14px;
-    border-bottom: 1px solid rgba(0,0,0,0.04);
-  }
-  .sh-card-icon {
-    width: 42px; height: 42px;
-    border-radius: 12px;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 20px; flex-shrink: 0;
-    transition: transform 0.35s var(--spring);
-  }
-  .sh-card:hover .sh-card-icon { transform: scale(1.12) rotate(-4deg); }
-  .sh-card-info  { flex: 1; min-width: 0; }
-  .sh-card-name  { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sh-card-desc  { font-size: 11px; color: #94a3b8; margin-top: 1px; }
-  .sh-card-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-  .sh-card-count {
-    font-size: 12px; font-weight: 700;
-    padding: 3px 10px;
-    border-radius: 100px;
-    background: #f1f5f9;
-    color: #64748b;
-  }
-  .sh-edit-btn {
-    width: 30px; height: 30px;
-    border-radius: 8px;
-    border: 1px solid rgba(0,0,0,0.08);
-    background: #f8fafc;
-    color: #64748b;
-    font-size: 14px;
-    cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    transition: all 0.2s var(--ease);
-    font-family: ${FONT};
-  }
-  .sh-edit-btn:hover { background: #e0f2fe; border-color: #0284c7; color: #0284c7; }
-
-  .sh-devices { padding: 8px 12px 14px; }
-  .sh-device {
-    display: flex; align-items: center; gap: 10px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    transition: all 0.2s var(--ease);
-  }
-  .sh-device:hover { background: #f8fafc; transform: translateX(-2px); }
-  .sh-device-dot  { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 3px rgba(0,0,0,0.04); }
-  .sh-device-name { font-size: 13px; flex: 1; color: #334155; }
-  .sh-device-room {
-    font-size: 11px; padding: 2px 8px;
-    border-radius: 6px; background: #f1f5f9; color: #64748b; white-space: nowrap;
-  }
-
-  /* ── Empty state (system has no devices in this room) ── */
-  .sh-empty {
-    padding: 18px 12px;
-    text-align: center;
-    font-size: 12px;
-    color: #cbd5e1;
-  }
-
-  /* ── Footer ── */
-  .sh-footer {
-    margin-top: 40px;
-    padding-top: 20px;
-    border-top: 1px solid rgba(0,0,0,0.06);
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 12px; color: #94a3b8;
-  }
-  .sh-footer-dot {
-    display: inline-block; width: 6px; height: 6px;
-    background: #22c55e; border-radius: 50%; margin-left: 6px;
-    animation: sh-blink 1.5s ease-in-out infinite;
-  }
-  @keyframes sh-blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-
-  /* ── Loading ── */
-  .sh-loading {
-    display: flex; align-items: center; justify-content: center;
-    padding: 48px 0; font-size: 13px; color: #94a3b8; gap: 10px;
-  }
-  .sh-spinner {
-    width: 18px; height: 18px;
-    border: 2px solid #e2e8f0;
-    border-top-color: #6366f1;
-    border-radius: 50%;
-    animation: sh-spin 0.7s linear infinite;
-  }
-  @keyframes sh-spin { to { transform: rotate(360deg); } }
-
-  /* ══════════════════════════════════════════════════════
-     EDIT MODAL
-  ══════════════════════════════════════════════════════ */
-  .sh-overlay {
-    position: fixed; inset: 0;
-    background: rgba(0,0,0,0.5);
-    backdrop-filter: blur(6px);
-    z-index: 1000;
-    display: flex; align-items: center; justify-content: center;
-    padding: 20px;
-    animation: sh-fade-in 0.2s ease both;
-  }
-  @keyframes sh-fade-in { from { opacity: 0; } to { opacity: 1; } }
-
-  .sh-modal {
-    background: #fff;
-    border-radius: 20px;
-    width: 100%;
-    max-width: 560px;
-    max-height: 85vh;
-    display: flex; flex-direction: column;
-    box-shadow: 0 24px 80px rgba(0,0,0,0.18);
-    animation: sh-modal-in 0.3s var(--ease) both;
-    direction: rtl;
-  }
-  @keyframes sh-modal-in {
-    from { opacity: 0; transform: translateY(20px) scale(0.97); }
-    to   { opacity: 1; transform: translateY(0) scale(1); }
-  }
-
-  .sh-modal-head {
-    padding: 20px 24px 16px;
-    border-bottom: 1px solid rgba(0,0,0,0.06);
-    display: flex; align-items: center; gap: 12px;
-  }
-  .sh-modal-icon {
-    width: 42px; height: 42px; border-radius: 12px;
-    display: flex; align-items: center; justify-content: center; font-size: 20px;
-  }
-  .sh-modal-title { flex: 1; }
-  .sh-modal-title h3 { font-size: 16px; font-weight: 700; margin: 0 0 2px; }
-  .sh-modal-title p  { font-size: 12px; color: #94a3b8; margin: 0; }
-  .sh-modal-close {
-    width: 32px; height: 32px;
-    border-radius: 8px;
-    border: 1px solid rgba(0,0,0,0.08);
-    background: #f8fafc;
-    cursor: pointer;
-    font-size: 18px; color: #64748b;
-    display: flex; align-items: center; justify-content: center;
-    font-family: ${FONT};
-    transition: all 0.2s;
-  }
-  .sh-modal-close:hover { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
-
-  .sh-modal-body {
-    flex: 1; overflow-y: auto;
-    padding: 16px 24px;
-  }
-
-  /* device list in modal */
-  .sh-modal-device {
-    display: flex; align-items: center; gap: 10px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    transition: background 0.15s;
-  }
-  .sh-modal-device:hover { background: #f8fafc; }
-  .sh-modal-device-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-  .sh-modal-device-name { font-size: 13px; flex: 1; color: #334155; }
-  .sh-modal-device-room {
-    font-size: 11px; padding: 2px 8px;
-    border-radius: 6px; background: #f1f5f9; color: #64748b; white-space: nowrap;
-  }
-  .sh-modal-del {
-    width: 26px; height: 26px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: #cbd5e1;
-    font-size: 15px;
-    cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    font-family: ${FONT};
-    transition: all 0.15s;
-    flex-shrink: 0;
-  }
-  .sh-modal-del:hover { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
-
-  /* add form */
-  .sh-modal-add {
-    border-top: 1px solid rgba(0,0,0,0.06);
-    padding: 16px 24px;
-    display: flex; flex-direction: column; gap: 10px;
-  }
-  .sh-modal-add-title {
-    font-size: 12px; font-weight: 700; color: #64748b;
-    margin-bottom: 2px;
-  }
-  .sh-modal-row { display: flex; gap: 8px; }
-  .sh-input {
-    flex: 1;
-    height: 36px;
-    border: 1px solid rgba(0,0,0,0.12);
-    border-radius: 8px;
-    padding: 0 12px;
-    font-size: 13px;
-    font-family: ${FONT};
-    color: #1e293b;
-    background: #f8fafc;
-    outline: none;
-    transition: border-color 0.2s;
-    direction: rtl;
-  }
-  .sh-input:focus { border-color: #6366f1; background: #fff; }
-  .sh-select {
-    height: 36px;
-    border: 1px solid rgba(0,0,0,0.12);
-    border-radius: 8px;
-    padding: 0 10px;
-    font-size: 13px;
-    font-family: ${FONT};
-    color: #1e293b;
-    background: #f8fafc;
-    outline: none;
-    cursor: pointer;
-    transition: border-color 0.2s;
-  }
-  .sh-select:focus { border-color: #6366f1; }
-  .sh-add-btn {
-    height: 36px;
-    padding: 0 18px;
-    border-radius: 8px;
-    border: none;
-    background: linear-gradient(135deg, #4f46e5, #6366f1);
-    color: #fff;
-    font-size: 13px;
-    font-weight: 600;
-    font-family: ${FONT};
-    cursor: pointer;
-    transition: all 0.2s var(--ease);
-    white-space: nowrap;
-  }
-  .sh-add-btn:hover   { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(99,102,241,0.35); }
-  .sh-add-btn:active  { transform: scale(0.97); }
-  .sh-add-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-
-  /* ── Responsive ── */
-  @media (max-width: 640px) {
-    .sh-hero    { flex-direction: column; align-items: flex-start; padding: 24px; }
-    .sh-stats   { align-self: stretch; justify-content: space-around; }
-    .sh-footer  { flex-direction: column; gap: 8px; text-align: center; }
-    .sh-grid    { grid-template-columns: 1fr; }
-    .sh-modal-row { flex-direction: column; }
-  }
+@media (max-width: 1080px) {
+  .sm-wall { grid-template-columns: repeat(3, 1fr); }
+  .sm-group { grid-template-columns: 180px 1fr; }
+  .sm-group.solo .sm-list { grid-template-columns: 1fr 1fr; }
+  .sm-net-path { grid-template-columns: 1fr; }
+  .sm-net-wire { width: 3px; height: 22px; margin-inline-start: 26px; }
+  .sm-net-ends { margin-inline-start: 26px; }
+}
+@media (max-width: 760px) {
+  .sm-in { padding: 24px 16px 64px; }
+  .sm-top { grid-template-columns: 1fr; }
+  .sm-search { flex: 1; min-width: 0; }
+  .sm-search input { width: 100%; }
+  .sm .sm-btn { padding: 0 16px; }
+  .sm-wall { grid-template-columns: repeat(3, 1fr); }
+  .sm .sm-switch { min-height: 78px; padding: 10px 10px 8px; font-size: 15px; gap: 4px; }
+  .sm .sm-switch[aria-pressed="false"] { background: #fff; }
+  .sm-switch-n { font-size: 15px; }
+  .sm-lamp { width: 8px; height: 8px; }
+  .sm-sheet { padding: 0 14px; }
+  .sm-group { grid-template-columns: 1fr; padding: 22px 0 14px; }
+  .sm-group-head { position: static; padding: 0 10px; }
+  .sm-list, .sm-group.solo .sm-list { grid-template-columns: 1fr; }
+  .sm-net-ends { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .sm *, .sm *::before { animation: none !important; transition: none !important; } }
 `
 
-// ── Sub-components ───────────────────────────────────────────────────────────
+// ── Device dialog: add, edit, delete ─────────────────────────────────────────
+function DeviceDialog({ device, initialRoom, onClose, onSaved, onDeleted }) {
+  const ref = useRef(null)
+  const isNew = !device.id
+  const [name, setName] = useState(device.name || '')
+  const [room, setRoom] = useState(device.room || initialRoom)
+  const [system, setSystem] = useState(device.system_id || 'bticino')
+  const [busy, setBusy] = useState(false)
+  const [armed, setArmed] = useState(false)
+  const [error, setError] = useState('')
 
-function Hero({ totalDevices, totalRooms }) {
-  return (
-    <div className="sh-hero">
-      <div className="sh-hero-text">
-        <div className="sh-hero-badge">HOME 117</div>
-        <h1><span>Smart Home</span> Architecture</h1>
-        <p className="sh-hero-sub">מפת מערכות הבית החכם — גרסה אינטראקטיבית</p>
-      </div>
-      <div className="sh-stats">
-        <div className="sh-stat"><div className="sh-stat-num">{totalDevices}</div><div className="sh-stat-label">מכשירים</div></div>
-        <div className="sh-stat"><div className="sh-stat-num">{SYSTEMS.length}</div><div className="sh-stat-label">מערכות</div></div>
-        <div className="sh-stat"><div className="sh-stat-num">{totalRooms}</div><div className="sh-stat-label">חדרים</div></div>
-        <div className="sh-stat"><div className="sh-stat-num">7</div><div className="sh-stat-label">WiFi</div></div>
-      </div>
-    </div>
-  )
-}
+  useEffect(() => {
+    const el = ref.current
+    if (el && !el.open) el.showModal()
+  }, [])
 
-function Topology() {
-  return (
-    <div className="sh-topo">
-      <div className="sh-section-title">Network Topology</div>
-      <div className="sh-topo-flow">
-        {TOPO_NODES.map((n, i) => (
-          <div key={i} style={{ display:'flex', alignItems:'center' }}>
-            {i > 0 && <div className="sh-topo-arrow">←</div>}
-            <div className="sh-topo-node">
-              <div className="sh-topo-icon">{n.icon}</div>
-              <div className="sh-topo-name">{n.name}</div>
-              <div className="sh-topo-sub">{n.sub}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function FilterBar({ activeRoom, onToggle, orderedRooms }) {
-  return (
-    <div className="sh-filters">
-      <span className="sh-filter-label">סנן לפי חדר:</span>
-      <div className={`sh-pill${!activeRoom ? ' active' : ''}`} onClick={() => onToggle('')}>כל הבית</div>
-      {orderedRooms.map(room => (
-        <div key={room}
-          className={`sh-pill${activeRoom === room ? ' active' : ''}`}
-          onClick={() => onToggle(room)}
-        >{ROOM_MAP[room] || room}</div>
-      ))}
-    </div>
-  )
-}
-
-// ── Edit Modal ───────────────────────────────────────────────────────────────
-
-function EditModal({ sys, devices, onClose, onSave }) {
-  const [items, setItems] = useState(devices)
-  const [newName, setNewName] = useState('')
-  const [newRoom, setNewRoom] = useState('Living Room')
-  const [saving, setSaving] = useState(false)
-  const [deleting, setDeleting] = useState(null)
-
-  const handleAdd = async () => {
-    if (!newName.trim()) return
-    setSaving(true)
-    const { data, error } = await supabase
-      .from('smart_home_devices')
-      .insert({ system_id: sys.id, name: newName.trim(), room: newRoom, sort_order: items.length + 1 })
-      .select()
-      .single()
-    setSaving(false)
-    if (!error && data) {
-      setItems(prev => [...prev, data])
-      onSave(sys.id, [...items, data])
-      setNewName('')
-    }
+  const save = async e => {
+    e.preventDefault()
+    if (!name.trim() || busy) return
+    setBusy(true); setError('')
+    const values = { name: name.trim(), room, system_id: system }
+    const q = isNew
+      ? supabase.from(TABLE).insert({ ...values, sort_order: 100 })
+      : supabase.from(TABLE).update(values).eq('id', device.id)
+    const { data, error: err } = await q.select().single()
+    setBusy(false)
+    if (err || !data) return setError('השמירה נכשלה. בדקו את החיבור ונסו שוב.')
+    onSaved(data)
   }
 
-  const handleDelete = async (id) => {
-    setDeleting(id)
-    const { error } = await supabase.from('smart_home_devices').delete().eq('id', id)
-    setDeleting(null)
-    if (!error) {
-      const updated = items.filter(d => d.id !== id)
-      setItems(updated)
-      onSave(sys.id, updated)
-    }
+  const remove = async () => {
+    if (!armed) return setArmed(true)
+    setBusy(true); setError('')
+    const { data, error: err } = await supabase.from(TABLE).delete().eq('id', device.id).select()
+    setBusy(false)
+    if (err || !data?.length) return setError('המחיקה נכשלה. בדקו את החיבור ונסו שוב.')
+    onDeleted(device.id)
   }
 
-  // close on overlay click
-  const handleOverlay = (e) => { if (e.target === e.currentTarget) onClose() }
-
   return (
-    <div className="sh-overlay" onClick={handleOverlay}>
-      <div className="sh-modal">
-        {/* Header */}
-        <div className="sh-modal-head">
-          <div className="sh-modal-icon" style={{ background: sys.accentLight }}>
-            {sys.icon}
-          </div>
-          <div className="sh-modal-title">
-            <h3 style={{ color: sys.accent }}>{sys.name}</h3>
-            <p>{items.length} מכשירים</p>
-          </div>
-          <button className="sh-modal-close" onClick={onClose}>✕</button>
-        </div>
-
-        {/* Device list */}
-        <div className="sh-modal-body">
-          {items.length === 0 && (
-            <div className="sh-empty">אין מכשירים — הוסף למטה</div>
+    <dialog ref={ref} className="sm-dialog" onClose={onClose} aria-labelledby="sm-dialog-title"
+      onClick={e => { if (e.target === ref.current) ref.current.close() }}>
+      <form onSubmit={save}>
+        <h2 id="sm-dialog-title">{isNew ? 'הוספת מכשיר' : 'עריכת מכשיר'}</h2>
+        <label className="sm-field">שם
+          <input value={name} onChange={e => setName(e.target.value)} dir="auto" autoFocus={isNew} required />
+        </label>
+        <label className="sm-field">חדר
+          <select value={room} onChange={e => setRoom(e.target.value)}>
+            {ROOMS.map(([k, he]) => <option key={k} value={k}>{he}</option>)}
+          </select>
+        </label>
+        <label className="sm-field">מערכת
+          <select value={system} onChange={e => setSystem(e.target.value)}>
+            {SYSTEMS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </label>
+        {error && <p className="sm-err" role="alert">{error}</p>}
+        <div className="sm-actions">
+          <button type="submit" className="sm-btn" disabled={busy || !name.trim()}>{isNew ? 'הוספה' : 'שמירה'}</button>
+          <button type="button" className="sm-btn ghost" onClick={() => ref.current.close()}>ביטול</button>
+          {!isNew && (
+            <button type="button" className={`sm-btn danger${armed ? ' armed' : ''}`} onClick={remove} disabled={busy}>
+              {armed ? 'למחוק סופית' : 'מחיקה'}
+            </button>
           )}
-          {items.map(d => (
-            <div key={d.id} className="sh-modal-device">
-              <div className="sh-modal-device-dot" style={{ background: sys.accent }} />
-              <div className="sh-modal-device-name">{d.name}</div>
-              <div className="sh-modal-device-room">{ROOM_MAP[d.room] || d.room}</div>
-              <button
-                className="sh-modal-del"
-                onClick={() => handleDelete(d.id)}
-                disabled={deleting === d.id}
-                title="מחק"
-              >
-                {deleting === d.id ? '…' : '✕'}
-              </button>
-            </div>
-          ))}
         </div>
-
-        {/* Add form */}
-        <div className="sh-modal-add">
-          <div className="sh-modal-add-title">הוסף מכשיר</div>
-          <div className="sh-modal-row">
-            <input
-              className="sh-input"
-              placeholder="שם המכשיר"
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleAdd()}
-            />
-            <select
-              className="sh-select"
-              value={newRoom}
-              onChange={e => setNewRoom(e.target.value)}
-            >
-              {Object.entries(ROOM_MAP).map(([en, he]) => (
-                <option key={en} value={en}>{he}</option>
-              ))}
-            </select>
-          </div>
-          <button
-            className="sh-add-btn"
-            onClick={handleAdd}
-            disabled={saving || !newName.trim()}
-          >
-            {saving ? 'שומר…' : '+ הוסף'}
-          </button>
-        </div>
-      </div>
-    </div>
+      </form>
+    </dialog>
   )
 }
 
-// ── System Card ──────────────────────────────────────────────────────────────
-
-function SystemCard({ sys, devices, activeRoom, delay, onEdit }) {
-  // devices for this system from DB
-  const visibleDevices = activeRoom
-    ? devices.filter(d => d.room === activeRoom)
-    : devices
-
-  // hide the whole card when filtering and no devices match
-  const hidden = activeRoom && visibleDevices.length === 0
-
+function Switch({ label, count, on, onClick }) {
   return (
-    <div
-      className={`sh-card${sys.wide ? ' wide' : ''}${hidden ? ' hidden' : ''}`}
-      style={{ animationDelay: `${delay}ms` }}
-    >
-      <div className="sh-card-header">
-        <div className="sh-card-icon" style={{ background: sys.accentLight }}>
-          {sys.icon}
-        </div>
-        <div className="sh-card-info">
-          <div className="sh-card-name" style={{ color: sys.accent }}>{sys.name}</div>
-          <div className="sh-card-desc">{sys.desc}</div>
-        </div>
-        <div className="sh-card-actions">
-          <div className="sh-card-count">{visibleDevices.length}</div>
-          <button className="sh-edit-btn" onClick={() => onEdit(sys)} title="ערוך">✏️</button>
-        </div>
-      </div>
-
-      <div className="sh-devices">
-        {visibleDevices.length === 0 && !hidden && (
-          <div className="sh-empty">אין מכשירים בחדר זה</div>
-        )}
-        {visibleDevices.map(d => (
-          <div key={d.id} className="sh-device">
-            <div className="sh-device-dot" style={{ background: sys.accent }} />
-            <div className="sh-device-name">{d.name}</div>
-            <div className="sh-device-room">{ROOM_MAP[d.room] || d.room}</div>
-          </div>
-        ))}
-      </div>
-    </div>
+    <button type="button" className="sm-switch" aria-pressed={on} onClick={onClick}>
+      <span>{label}</span>
+      <i className="sm-lamp" />
+      <span className="sm-switch-n">{count}</span>
+    </button>
   )
 }
 
-// ── Main ─────────────────────────────────────────────────────────────────────
+function NetworkPath({ devices }) {
+  const modem = devices.find(d => /fiber/i.test(d.name))
+  const main = devices.find(d => d.name.includes('ארון'))
+  if (!modem || !main) return null
+  const ends = devices.filter(d => d !== modem && d !== main)
+  const node = d => (
+    <div className="sm-net-node" key={d.id}><b>{d.name}</b><span>{ROOM_HE[d.room] || d.room}</span></div>
+  )
+  return (
+    <section className="sm-net">
+      <h2>רשת הבית, WiFi 7</h2>
+      <div className="sm-net-path">
+        {node(modem)}<div className="sm-net-wire" />{node(main)}<div className="sm-net-wire" />
+        <div className="sm-net-ends">{ends.map(node)}</div>
+      </div>
+    </section>
+  )
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────────
 export default function SmartHome({ session }) {
-  const styleInjected = useRef(false)
-  const [activeRoom, setActiveRoom] = useState('')
-  const [loading, setLoading] = useState(true)
-  // devicesBySystem: { [system_id]: device[] }
-  const [devicesBySystem, setDevicesBySystem] = useState({})
-  const [editingSys, setEditingSys] = useState(null) // system object being edited
+  const [devices, setDevices] = useState([])
+  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [room, setRoom] = useState('')
+  const [query, setQuery] = useState('')
+  const [groupBy, setGroupBy] = useState('room')
+  const [editing, setEditing] = useState(null)
+  const resultsRef = useRef(null)
 
-  // inject styles
   useEffect(() => {
-    if (styleInjected.current) return
-    if (!document.getElementById(STYLE_ID)) {
-      const el = document.createElement('style')
-      el.id = STYLE_ID
-      el.textContent = CSS
-      document.head.appendChild(el)
-    }
-    styleInjected.current = true
-    return () => { const el = document.getElementById(STYLE_ID); if (el) el.remove() }
+    const el = document.createElement('style')
+    el.id = STYLE_ID
+    el.textContent = CSS
+    document.head.appendChild(el)
+    return () => el.remove()
   }, [])
 
-  // fetch all devices once
-  useEffect(() => {
-    async function load() {
-      setLoading(true)
-      const { data, error } = await supabase
-        .from('smart_home_devices')
-        .select('*')
-        .order('sort_order', { ascending: true })
-      if (!error && data) {
-        const bySystem = {}
-        data.forEach(d => {
-          if (!bySystem[d.system_id]) bySystem[d.system_id] = []
-          bySystem[d.system_id].push(d)
-        })
-        setDevicesBySystem(bySystem)
-      }
-      setLoading(false)
-    }
-    load()
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from(TABLE).select('*').order('sort_order', { ascending: true })
+    if (error) return setStatus('error')
+    setDevices(data || [])
+    setStatus('ready')
   }, [])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { load() }, [load])
 
-  // update local state after edit modal saves
-  const handleModalSave = (systemId, updatedDevices) => {
-    setDevicesBySystem(prev => ({ ...prev, [systemId]: updatedDevices }))
+  const counts = useMemo(() => {
+    const c = {}
+    devices.forEach(d => { c[d.room] = (c[d.room] || 0) + 1 })
+    return c
+  }, [devices])
+  const rooms = ROOM_KEYS.filter(k => counts[k] && k !== 'All Rooms')
+
+  const visible = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return devices.filter(d => {
+      if (room && d.room !== room) return false
+      const text = `${d.name} ${ROOM_HE[d.room] || d.room} ${SYSTEM_NAME[d.system_id] || ''}`.toLowerCase()
+      return words.every(w => text.includes(w))
+    })
+  }, [devices, room, query])
+
+  const groups = useMemo(() => {
+    const field = groupBy === 'room' ? 'room' : 'system_id'
+    const order = groupBy === 'room' ? ROOM_KEYS : SYSTEM_KEYS
+    const map = new Map()
+    visible.forEach(d => { map.set(d[field], [...(map.get(d[field]) || []), d]) })
+    const rank = (list, k) => { const i = list.indexOf(k); return i < 0 ? list.length : i }
+    return [...map.entries()]
+      .sort((a, b) => rank(order, a[0]) - rank(order, b[0]))
+      .map(([key, items]) => ({
+        key,
+        items: items
+          .map(d => ({ ...d, kind: kindOf(d) }))
+          .sort((a, b) => groupBy === 'room'
+            ? rank(KIND_ORDER, a.kind) - rank(KIND_ORDER, b.kind) || a.sort_order - b.sort_order
+            : rank(ROOM_KEYS, a.room) - rank(ROOM_KEYS, b.room) || a.sort_order - b.sort_order),
+      }))
+  }, [visible, groupBy])
+
+  const pickRoom = key => {
+    setRoom(prev => (prev === key ? '' : key))
+    // בטלפון הרשימה מתחת לקפל — מביאים אותה למסך אחרי הבחירה
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    }
   }
 
-  const totalDevices = useMemo(
-    () => Object.values(devicesBySystem).reduce((s, arr) => s + arr.length, 0),
-    [devicesBySystem]
-  )
+  const handleSaved = saved => {
+    setDevices(prev => prev.some(d => d.id === saved.id) ? prev.map(d => (d.id === saved.id ? saved : d)) : [...prev, saved])
+    setEditing(null)
+  }
+  const handleDeleted = id => { setDevices(prev => prev.filter(d => d.id !== id)); setEditing(null) }
 
-  const orderedRooms = useMemo(() => {
-    const used = new Set(Object.values(devicesBySystem).flat().map(d => d.room))
-    used.delete('All Rooms') // "כל הבית" הוא ברירת המחדל של הסינון
-    return [...ROOM_ORDER.filter(r => used.has(r)), ...[...used].filter(r => !ROOM_ORDER.includes(r))]
-  }, [devicesBySystem])
-
-  const toggleRoom = (room) => setActiveRoom(prev => prev === room ? '' : room)
+  const isHome = !room && !query.trim()
+  // חדר יחיד כבר מופיע בכותרת שמעל הרשימה
+  const solo = !!room && groupBy === 'room'
+  const scope = room ? ROOM_HE[room] : 'כל הבית'
 
   return (
-    <div className="sh" dir="rtl">
-      <BaronsHeader session={session} title="בית חכם" subtitle="HOME117 Smart Home" />
-      <div className="sh-inner">
-        <Hero totalDevices={totalDevices} totalRooms={orderedRooms.length} />
-        <Topology />
+    <div className="sm" dir="rtl">
+      <BaronsHeader session={session} title="בית חכם" />
+      <main className="sm-in">
+        <div className="sm-top">
+          <h1>{status === 'ready' ? `${countText(devices.length)} ב-${rooms.length} חדרים ואזורים` : 'המכשירים בבית'}</h1>
+          <div className="sm-tools">
+            <label className="sm-search">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.500" /><path d="m16 16 4.500 4.500" /></svg>
+              <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="חיפוש מכשיר" aria-label="חיפוש מכשיר" />
+            </label>
+            <button type="button" className="sm-btn" onClick={() => setEditing({})}>הוספת מכשיר</button>
+          </div>
+        </div>
 
-        {/* Legend */}
-        <div className="sh-legend">
-          <span className="sh-legend-label">מערכות:</span>
-          {LEGEND.map((it, i) => (
-            <div className="sh-legend-item" key={i}>
-              <div className="sh-legend-dot" style={{ background: it.color }} />
-              {it.label}
+        {status === 'ready' && (
+          <div className="sm-wall" role="group" aria-label="סינון לפי חדר">
+            <Switch label="כל הבית" count={devices.length} on={!room} onClick={() => pickRoom('')} />
+            {rooms.map(k => <Switch key={k} label={ROOM_HE[k]} count={counts[k]} on={room === k} onClick={() => pickRoom(k)} />)}
+          </div>
+        )}
+
+        <div className="sm-bar" ref={resultsRef}>
+          <p aria-live="polite">{status === 'ready' ? isHome ? 'כל המכשירים' : `${scope}, ${countText(visible.length)}` : ''}</p>
+          <div className="sm-seg" role="group" aria-label="סידור הרשימה">
+            <button type="button" aria-pressed={groupBy === 'room'} onClick={() => setGroupBy('room')}>לפי חדר</button>
+            <button type="button" aria-pressed={groupBy === 'system'} onClick={() => setGroupBy('system')}>לפי מערכת</button>
+          </div>
+        </div>
+
+        <div className="sm-sheet">
+          {status === 'loading' && <div className="sm-skel" aria-label="טוען">{[0, 1, 2, 3, 4].map(i => <i key={i} />)}</div>}
+          {status === 'error' && (
+            <div className="sm-note" role="alert">
+              <p>הרשימה לא נטענה. בדקו את החיבור לאינטרנט.</p>
+              <button type="button" className="sm-btn" onClick={() => { setStatus('loading'); load() }}>טעינה מחדש</button>
             </div>
+          )}
+          {status === 'ready' && groups.length === 0 && (
+            <div className="sm-note">
+              <p>{query.trim() ? `אין מכשיר שמתאים ל"${query.trim()}" (${scope}).` : 'אין עדיין מכשירים ברשימה.'}</p>
+              {query.trim() && <button type="button" className="sm-btn" onClick={() => { setQuery(''); setRoom('') }}>הצגת כל המכשירים</button>}
+            </div>
+          )}
+          {groups.map(({ key, items }) => (
+            <section className={`sm-group${solo ? ' solo' : ''}`} key={key}>
+              {!solo && <div className="sm-group-head">
+                <h2>{groupBy === 'room' ? ROOM_HE[key] || key : SYSTEM_NAME[key] || key}</h2>
+                <p>{countText(items.length)}</p>
+                {groupBy === 'system' && <p>{SYSTEMS.find(s => s[0] === key)?.[2]}</p>}
+              </div>}
+              <ul className="sm-list">
+                {items.map(d => (
+                  <li key={d.id}>
+                    <button type="button" className="sm-row" onClick={() => setEditing(d)} title="עריכת המכשיר">
+                      <Icon kind={d.kind} />
+                      <span>
+                        <bdi className="sm-row-name">{d.name}</bdi>
+                        <span className="sm-row-sub">{groupBy === 'room' ? SYSTEM_NAME[d.system_id] || d.system_id : ROOM_HE[d.room] || d.room}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
         </div>
 
-        {loading ? (
-          <div className="sh-loading">
-            <div className="sh-spinner" />
-            טוען מכשירים…
-          </div>
-        ) : (
-          <>
-            <FilterBar activeRoom={activeRoom} onToggle={toggleRoom} orderedRooms={orderedRooms} />
+        {status === 'ready' && isHome && <NetworkPath devices={devices.filter(d => d.system_id === 'net')} />}
+      </main>
 
-            <div className="sh-grid">
-              {SYSTEMS.map((sys, i) => (
-                <SystemCard
-                  key={sys.id}
-                  sys={sys}
-                  devices={devicesBySystem[sys.id] || []}
-                  activeRoom={activeRoom}
-                  delay={350 + i * 50}
-                  onEdit={setEditingSys}
-                />
-              ))}
-            </div>
-          </>
-        )}
-
-        <footer className="sh-footer">
-          <div><span className="sh-footer-dot" />HOME117 Smart Home · Architecture Map</div>
-          <div>GoFiber · tp-link Deco Mesh · Apple Home</div>
-        </footer>
-      </div>
-
-      {/* Edit Modal */}
-      {editingSys && (
-        <EditModal
-          sys={editingSys}
-          devices={devicesBySystem[editingSys.id] || []}
-          onClose={() => setEditingSys(null)}
-          onSave={handleModalSave}
-        />
+      {editing && (
+        <DeviceDialog key={editing.id || 'new'} device={editing} initialRoom={room || 'Living Room'}
+          onClose={() => setEditing(null)} onSaved={handleSaved} onDeleted={handleDeleted} />
       )}
     </div>
   )
